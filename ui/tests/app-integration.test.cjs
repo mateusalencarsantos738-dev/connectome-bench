@@ -126,7 +126,8 @@ function bootScripted(search) {
     querySelector: get, querySelectorAll(selector) { return selector === '[data-key-channel]' ? keys : []; },
     addEventListener(type, fn) { documentListeners.set(type, fn); } };
   const media = { matches: false, addEventListener() {}, removeEventListener() {} };
-  const fly = { resetTimeline() {}, noteEvent() {}, noteEnd() {}, actionEvent() {}, renderTimeline() {},
+  const flyPlanned = [], flyActions = [];
+  const fly = { resetTimeline() {}, noteEvent(event) { flyPlanned.push(event); }, noteEnd() {}, actionEvent(event) { flyActions.push(event); }, renderTimeline() {},
     snapshot() { return { paused: false }; }, setPaused() {}, setVisible() {}, setState() {}, destroy() {} };
   const neural = { receiveEvaluated(event) { neuralEvents.push(event); }, hold() {}, release() {}, update() {}, reset() {}, setReducedMotion() {}, destroy() {} };
   const window = { location: { search, href: `http://127.0.0.1/${search}` }, matchMedia: () => media,
@@ -140,7 +141,7 @@ function bootScripted(search) {
   }
   const stepTo = target => { now = target; const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(now)); };
   const press = key => documentListeners.get('keydown')({ key, repeat: false, target: { tagName: 'BODY' }, preventDefault() {} });
-  return { window, get, neuralEvents, stepTo, press, start: () => get('#sequence-start').listeners.get('click')() };
+  return { window, get, neuralEvents, flyPlanned, flyActions, stepTo, press, start: () => get('#sequence-start').listeners.get('click')() };
 }
 
 test('scripted controller plays the whole sequence through PlayerSession, ignores the keyboard and is never labelled neural', () => {
@@ -173,4 +174,33 @@ test('without a controller parameter the human keyboard drives the run and the s
   const refused = bootScripted('?controller=neural-model');
   assert.match(refused.get('#transport-note').textContent, /Controlador desconhecido: neural-model/);
   assert.equal(refused.window.MoscaSession, undefined);
+});
+
+test('reactive agent drives the fly through its own actions only, ignores the keyboard, is reproducible and labelled non-neural', () => {
+  const play = () => {
+    const app = bootScripted('?controller=reactive-baseline&seed=1');
+    assert.match(app.get('#controller-label').textContent, /agente reativo \(linha de base\) · semente 1 \(não é modelo neural; teclado desativado/);
+    assert.equal(app.get('#controller-select').value, 'reactive-baseline'); assert.equal(app.get('#controller-seed').value, '1');
+    app.start(); app.stepTo(200); app.press('a'); app.press('j');
+    for (let t = 360; t <= 4000; t += 160) app.stepTo(t);
+    return app;
+  };
+  const app = play(), summary = app.window.MoscaSession.summary();
+  assert.equal(summary.controller.kind, 'reactive-baseline'); assert.equal(summary.controller.params.seed, 1);
+  assert.deepEqual([summary.performance.hits, summary.performance.wrong, summary.performance.outside, summary.performance.misses], [18, 2, 0, 0]);
+  assert.equal(app.flyPlanned.length, 0, 'planned notes must not move the fly while an agent is in control');
+  assert.equal(app.flyActions.length, summary.results.length, 'every evaluated action reaches the fly');
+  assert.equal(app.neuralEvents.length, summary.results.length);
+  assert.doesNotMatch(JSON.stringify(summary.controller), /neural|conectoma/i);
+  assert.equal(JSON.stringify(play().window.MoscaSession.summary()), JSON.stringify(summary), 'same seed, same run');
+  const other = bootScripted('?controller=reactive-baseline&seed=7'); other.start();
+  for (let t = 160; t <= 4000; t += 160) other.stepTo(t);
+  assert.notEqual(JSON.stringify(other.window.MoscaSession.summary().results), JSON.stringify(summary.results));
+});
+
+test('keyboard mode still lets planned notes move the fly; a bad agent seed is refused', () => {
+  const keyboard = bootScripted(''); keyboard.start(); keyboard.stepTo(160);
+  assert.equal(keyboard.flyPlanned.length, 1);
+  const bad = bootScripted('?controller=reactive-baseline&seed=abc');
+  assert.match(bad.get('#transport-note').textContent, /Semente inválida/); assert.equal(bad.window.MoscaSession, undefined);
 });

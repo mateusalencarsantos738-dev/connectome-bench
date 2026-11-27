@@ -72,8 +72,8 @@ Não há áudio, entrada de instrumento externo nem simulação biológica.
 
 DECISION (2026-11-27): toda ação do jogador vira `{ canal, atMs }` e só o `PlayerSession`
 a julga; a origem da ação não altera a regra de avaliação. `action-source.js` define
-duas origens permitidas: `human-keyboard` (teclado) e `scripted-test` (lista fixa de
-ações). O tipo `neural-model` **não existe**: um controlador neural exigirá contrato,
+três origens permitidas: `human-keyboard` (teclado), `scripted-test` (lista fixa de
+ações) e `reactive-baseline` (agente reativo, abaixo). O tipo `neural-model` **não existe**: um controlador neural exigirá contrato,
 controles (Dense, Random Sparse, Degree-Matched, FlyWire Sparse) e medições próprias
 antes de ser aceito. Rótulos fora da lista são recusados.
 
@@ -81,6 +81,16 @@ antes de ser aceito. Rótulos fora da lista são recusados.
   no próprio instante dela. Serve para verificar a ligação ação → avaliação → mosca →
   painel → placar, **não** é um modelo nem mostra capacidade de aprendizado. O teclado
   fica desativado nesse modo e a tela indica isso. Um parâmetro desconhecido é recusado.
+- `?controller=reactive-baseline&seed=N` (ou o seletor "Controlador" na tela) liga o
+  **agente reativo**, uma linha de base **não neural**: a cada passo fixo de 10 ms ele
+  só enxerga as notas que entraram na sua janela de antecipação (600 ms), nota-as após
+  um tempo de reação (130 ± 30 ms), mira com erro de tempo (± 45 ms) e às vezes toca o
+  canal errado (8 %) ou pula a nota (5 %). Os sorteios vêm de um gerador com semente
+  e consomem sempre 6 valores por nota, então a mesma semente dá a mesma partida
+  qualquer que seja a taxa de quadros (coberto por teste). Os parâmetros ficam no
+  resumo (`controller.params`). Com um agente no comando, a mão da mosca segue **só as
+  ações dele**, nunca a partitura. Não é um modelo da mosca nem baseado no conectoma:
+  é o ponto de comparação e o encaixe para o agente neural futuro.
 - As ações roteirizadas são avaliadas nos seus próprios instantes, antes do avanço do
   quadro, de modo que o resultado é idêntico ao de um jogador que tocasse as mesmas ações
   (coberto por teste).

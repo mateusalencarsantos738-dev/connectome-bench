@@ -1151,3 +1151,5 @@ input[type=checkbox] {
 .sustain-note[data-note-state="active"] .note-head { stroke: #fff; stroke-width: 1; }
 .sustain-note[data-note-state="ended"] { opacity: .4; }
 #music-track [data-note-state] { transition: none; }
+.controller-row select,.controller-row input { background:var(--panel); color:var(--text); border:1px solid var(--line); font:inherit; padding:2px 6px; }
+.controller-row input { width:64px; }

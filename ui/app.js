@@ -5,7 +5,7 @@
   const start = $("#sequence-start"), pause = $("#sequence-pause"), reset = $("#sequence-reset");
   const agentView = $("#fly-agent-view"), stateSelect = $("#fly-state"), pauseButton = $("#fly-pause");
   let animation = null, observer = null, loadedSvg = null, timeline = null, sequenceMode = false;
-  let sequence, selectedId, neural, player, scripted = null;
+  let sequence, selectedId, neural, player, agent = null;
   let source = { kind: window.ActionSource.KINDS.HUMAN, label: "teclado (humano)" };
   const sustainToggle = $("#sustain-demo");
   sustainToggle.checked = new URLSearchParams(window.location.search).get("sustain") === "1";
@@ -24,18 +24,33 @@
     if (sustainToggle.checked) sequence = window.MusicTimeline.normalize([...sequence.events, ...window.SustainDemo], sequence.durationMs);
     timeline = window.MusicTimeline.create(sequence);
     player = window.PlayerSession.create(sequence);
-    const requested = new URLSearchParams(window.location.search).get("controller");
+    const query = new URLSearchParams(window.location.search), requested = query.get("controller");
     if (requested === "scripted-perfect") {
-      scripted = window.ActionSource.createScripted(window.ActionSource.perfectReplay(sequence), { label: "script de teste: toca cada nota prevista" });
-      source = scripted;
+      agent = window.ActionSource.createScripted(window.ActionSource.perfectReplay(sequence), { label: "script de teste: toca cada nota prevista" });
+    } else if (requested === "reactive-baseline") {
+      const seed = query.get("seed") === null ? window.ActionSource.REACTIVE_DEFAULTS.seed : Number(query.get("seed"));
+      agent = window.ActionSource.createReactive(sequence, { seed });
     } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
+    if (agent) source = agent;
   }
   catch (error) { reportError(error.message); return; }
-  // One summary per run; a test script is never presented as a neural model.
-  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, sequence, snapshot: player.snapshot() }) });
-  $("#controller-label").textContent = scripted
-    ? `Controlador: ${source.label} (não é modelo neural; teclado desativado).`
+  // One summary per run; a test script or baseline agent is never presented as a neural model.
+  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params, sequence, snapshot: player.snapshot() }) });
+  $("#controller-label").textContent = agent
+    ? `Controlador: ${source.label} (não é modelo neural; teclado desativado; a mosca toca só quando o agente age).`
     : "Controlador: teclado (humano).";
+  const controllerSelect = $("#controller-select"), controllerSeed = $("#controller-seed");
+  controllerSelect.value = new URLSearchParams(window.location.search).get("controller") || "keyboard";
+  controllerSeed.value = new URLSearchParams(window.location.search).get("seed") || String(window.ActionSource.REACTIVE_DEFAULTS.seed);
+  function applyController() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("controller"); url.searchParams.delete("seed");
+    if (controllerSelect.value !== "keyboard") url.searchParams.set("controller", controllerSelect.value);
+    if (controllerSelect.value === "reactive-baseline") url.searchParams.set("seed", controllerSeed.value);
+    window.location.href = url.href;
+  }
+  controllerSelect.addEventListener("change", applyController);
+  controllerSeed.addEventListener("change", () => { if (controllerSelect.value === "reactive-baseline") applyController(); });
   $("#music-track").innerHTML = views.musicTrack(data, sequence);
   const updateTrack = views.trackProgress($("#music-track"), sequence);
   $("#connectome-view").innerHTML = views.connectomeView(data);
@@ -98,7 +113,7 @@
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName || '') || event.target?.isContentEditable) return;
     const key = event.key.toLowerCase();
     const channel = Object.keys(keyMap).find(id => keyMap[id] === key);
-    if (scripted || !channel || timeline.snapshot().status !== 'running' || heldKeys.has(key)) return;
+    if (agent || !channel || timeline.snapshot().status !== 'running' || heldKeys.has(key)) return;
     event.preventDefault(); heldKeys.add(key);
     submit(channel, timeline.positionNow());
   });
@@ -136,8 +151,8 @@
     $("#fly-motion-note").textContent = info.reducedMotion ? "Movimento reduzido: poses fixas por evento · sem áudio." : "Movimentos demonstrativos · sem áudio ou atividade neural validada.";
   }
   function updateTime(info) {
-    // Scripted actions are judged at their own timestamps, before the frame-time advance.
-    if (scripted) for (const action of scripted.due(info.positionMs)) submit(action.channel, action.atMs);
+    // Agent actions are judged at their own timestamps, before the frame-time advance.
+    if (agent) for (const action of agent.due(info.positionMs)) submit(action.channel, action.atMs);
     publish(player.advance(info.positionMs), info.positionMs);
     neural.update(info);
     updateTrack(info);
@@ -157,7 +172,7 @@
     pause.disabled = !busy; reset.disabled = !animation;
     pause.textContent = info.status === "paused" ? "Retomar" : "Pausar";
     stateSelect.disabled = !animation || busy;
-    toleranceInput.disabled = busy;
+    toleranceInput.disabled = busy; controllerSelect.disabled = busy; controllerSeed.disabled = busy;
     keyInputs.forEach(input => { input.disabled = busy; });
     document.querySelectorAll("[data-select-channel]").forEach(button => { button.disabled = busy; });
     if (sequenceMode) {
@@ -170,12 +185,13 @@
       pauseButton.title = pauseButton.getAttribute("aria-label");
     }
   }
-  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); scripted?.reset(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
+  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); agent?.reset(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
   // The score and neural response use evaluated actions; scheduled notes
   // still choreograph the fly's illustrative hands and sustained frets,
   // and mark planned sustain rings without triggering neural pulses.
-  timeline.on("NOTE_EVENT", event => { neural.hold(event); animation?.noteEvent(event); });
-  timeline.on("NOTE_END", event => { neural.release(event); animation?.noteEnd(event); });
+  // With an agent in control the fly's hand follows only the agent's actions (see publish), never the score.
+  timeline.on("NOTE_EVENT", event => { neural.hold(event); if (!agent) animation?.noteEvent(event); });
+  timeline.on("NOTE_END", event => { neural.release(event); if (!agent) animation?.noteEnd(event); });
   timeline.on("TIME_UPDATE", updateTime);
   timeline.on("STATE", updateControls);
   timeline.on("ERROR", info => { updateTrack(info); neural.reset(); animation?.renderTimeline(info); selectChannel(null); updateControls(info); reportError(info.error); reset.disabled = !animation; });
