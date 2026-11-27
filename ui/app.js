@@ -5,7 +5,8 @@
   const start = $("#sequence-start"), pause = $("#sequence-pause"), reset = $("#sequence-reset");
   const agentView = $("#fly-agent-view"), stateSelect = $("#fly-state"), pauseButton = $("#fly-pause");
   let animation = null, observer = null, loadedSvg = null, timeline = null, sequenceMode = false;
-  let sequence, selectedId, neural, player;
+  let sequence, selectedId, neural, player, scripted = null;
+  let source = { kind: window.ActionSource.KINDS.HUMAN, label: "teclado (humano)" };
   const sustainToggle = $("#sustain-demo");
   sustainToggle.checked = new URLSearchParams(window.location.search).get("sustain") === "1";
   sustainToggle.addEventListener("change", () => {
@@ -23,8 +24,18 @@
     if (sustainToggle.checked) sequence = window.MusicTimeline.normalize([...sequence.events, ...window.SustainDemo], sequence.durationMs);
     timeline = window.MusicTimeline.create(sequence);
     player = window.PlayerSession.create(sequence);
+    const requested = new URLSearchParams(window.location.search).get("controller");
+    if (requested === "scripted-perfect") {
+      scripted = window.ActionSource.createScripted(window.ActionSource.perfectReplay(sequence), { label: "script de teste: toca cada nota prevista" });
+      source = scripted;
+    } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
   }
   catch (error) { reportError(error.message); return; }
+  // One summary per run; a test script is never presented as a neural model.
+  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, sequence, snapshot: player.snapshot() }) });
+  $("#controller-label").textContent = scripted
+    ? `Controlador: ${source.label} (não é modelo neural; teclado desativado).`
+    : "Controlador: teclado (humano).";
   $("#music-track").innerHTML = views.musicTrack(data, sequence);
   const updateTrack = views.trackProgress($("#music-track"), sequence);
   $("#connectome-view").innerHTML = views.connectomeView(data);
@@ -68,6 +79,8 @@
       animation?.renderTimeline(info);
     }
   }
+  // Every action source (keyboard or script) proposes { channel, atMs }; only PlayerSession judges it.
+  function submit(channel, atMs) { publish(player.attempt(channel, atMs), atMs); }
   keyInputs.forEach(input => input.addEventListener('change', () => {
     const channel = input.dataset.keyChannel, next = input.value.toLowerCase();
     if (!/^[a-z]$/.test(next) || Object.entries(keyMap).some(([id, key]) => id !== channel && key === next)) {
@@ -85,10 +98,9 @@
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName || '') || event.target?.isContentEditable) return;
     const key = event.key.toLowerCase();
     const channel = Object.keys(keyMap).find(id => keyMap[id] === key);
-    if (!channel || timeline.snapshot().status !== 'running' || heldKeys.has(key)) return;
+    if (scripted || !channel || timeline.snapshot().status !== 'running' || heldKeys.has(key)) return;
     event.preventDefault(); heldKeys.add(key);
-    const atMs = timeline.positionNow();
-    publish(player.attempt(channel, atMs), atMs);
+    submit(channel, timeline.positionNow());
   });
   document.addEventListener('keyup', event => heldKeys.delete(event.key.toLowerCase()));
   window.addEventListener('blur', () => heldKeys.clear());
@@ -124,6 +136,8 @@
     $("#fly-motion-note").textContent = info.reducedMotion ? "Movimento reduzido: poses fixas por evento · sem áudio." : "Movimentos demonstrativos · sem áudio ou atividade neural validada.";
   }
   function updateTime(info) {
+    // Scripted actions are judged at their own timestamps, before the frame-time advance.
+    if (scripted) for (const action of scripted.due(info.positionMs)) submit(action.channel, action.atMs);
     publish(player.advance(info.positionMs), info.positionMs);
     neural.update(info);
     updateTrack(info);
@@ -156,7 +170,7 @@
       pauseButton.title = pauseButton.getAttribute("aria-label");
     }
   }
-  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
+  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); scripted?.reset(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
   // The score and neural response use evaluated actions; scheduled notes
   // still choreograph the fly's illustrative hands and sustained frets,
   // and mark planned sustain rings without triggering neural pulses.

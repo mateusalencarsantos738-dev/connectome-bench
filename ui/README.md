@@ -68,11 +68,35 @@ WRONG, OUTSIDE e MISS. A linha fina do gráfico continua mostrando notas
 planejadas; a linha grossa mostra apenas respostas a resultados avaliados.
 Não há áudio, entrada de instrumento externo nem simulação biológica.
 
+## Fontes de ação e resumo da sessão
+
+DECISION (2026-11-27): toda ação do jogador vira `{ canal, atMs }` e só o `PlayerSession`
+a julga; a origem da ação não altera a regra de avaliação. `action-source.js` define
+duas origens permitidas: `human-keyboard` (teclado) e `scripted-test` (lista fixa de
+ações). O tipo `neural-model` **não existe**: um controlador neural exigirá contrato,
+controles (Dense, Random Sparse, Degree-Matched, FlyWire Sparse) e medições próprias
+antes de ser aceito. Rótulos fora da lista são recusados.
+
+- `?controller=scripted-perfect` ativa um script de teste que aciona cada nota prevista
+  no próprio instante dela. Serve para verificar a ligação ação → avaliação → mosca →
+  painel → placar, **não** é um modelo nem mostra capacidade de aprendizado. O teclado
+  fica desativado nesse modo e a tela indica isso. Um parâmetro desconhecido é recusado.
+- As ações roteirizadas são avaliadas nos seus próprios instantes, antes do avanço do
+  quadro, de modo que o resultado é idêntico ao de um jogador que tocasse as mesmas ações
+  (coberto por teste).
+- `window.MoscaSession.summary()` devolve um resumo determinístico
+  (`mosca-run-summary/1`): tipo de controlador, parâmetros da tarefa, desempenho
+  (pontos, acertos, erros, perdas, precisão) e cada resultado com o desvio em ms. Não
+  contém data nem valores aleatórios. O campo `compute` é `null`: latência de decisão,
+  memória e custo computacional **não foram medidos** nesta etapa.
+- Isto é métrica da tarefa demonstrativa, não atividade neural nem resultado científico.
+
 Verificação automatizada desta etapa:
 
 ```sh
 node ui/tests/player-session.test.cjs
 node ui/tests/app-integration.test.cjs
+node ui/tests/action-source.test.cjs
 node ui/tests/music-timeline.test.cjs
 node ui/tests/fly-animation.test.cjs
 node ui/tests/neural-visual.test.cjs
