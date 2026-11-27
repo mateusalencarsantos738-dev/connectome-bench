@@ -91,6 +91,21 @@ antes de ser aceito. Rótulos fora da lista são recusados.
   resumo (`controller.params`). Com um agente no comando, a mão da mosca segue **só as
   ações dele**, nunca a partitura. Não é um modelo da mosca nem baseado no conectoma:
   é o ponto de comparação e o encaixe para o agente neural futuro.
+- **Contrato de agente** (`agent-contract.js`): todo agente não humano implementa
+  `decide(observação) → ações` e `reset()`. A **observação** (`mosca-observation/1`) traz
+  só o tempo atual, o passo (10 ms), a duração da sessão e as notas dentro de uma janela
+  (`inMs` até o acerto, de −200 a +janela de antecipação ms, com `id`, `channel` e
+  `holdMs`). Não traz a partitura completa, o julgamento nem o relógio, então o agente
+  não consegue espiar o futuro. Cada ação é `{ channel, atMs }` com `atMs` ≥ agora e ≤ fim.
+  O executor chama `decide` em passos fixos, valida as ações e as entrega uma vez, em
+  ordem, no instante delas. O script de teste é só uma fixture que ignora a observação.
+- **Medição de latência:** o executor mede em volta de `decide()` com `performance.now()`
+  e o resumo traz `compute` (`mosca-compute/1`: decisões, média, p95, máximo, total).
+  É o **tempo de parede desta execução**, depende de hardware e carga, e **não** entra no
+  desempenho da tarefa. Para um agente trivial como o reativo os valores ficam abaixo da
+  resolução do relógio do navegador (média ≈ 0,002 ms, máximo 0,2 ms na verificação;
+  a resolução exata do relógio é UNVERIFIED). Memória **não é medida**. Jogador humano:
+  `compute` é `null`.
 - As ações roteirizadas são avaliadas nos seus próprios instantes, antes do avanço do
   quadro, de modo que o resultado é idêntico ao de um jogador que tocasse as mesmas ações
   (coberto por teste).
@@ -107,6 +122,7 @@ Verificação automatizada desta etapa:
 node ui/tests/player-session.test.cjs
 node ui/tests/app-integration.test.cjs
 node ui/tests/action-source.test.cjs
+node ui/tests/agent-contract.test.cjs
 node ui/tests/music-timeline.test.cjs
 node ui/tests/fly-animation.test.cjs
 node ui/tests/neural-visual.test.cjs

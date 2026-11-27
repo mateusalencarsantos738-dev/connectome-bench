@@ -27,7 +27,7 @@ test('planned notes move the fly while only evaluated actions reach neural view 
     SimulationViews: { musicTrack: () => '', trackProgress: () => () => {}, connectomeView: () => '', activityGraph: () => '', actionChannels: () => '' } };
   const context = { window, document, performance: { now: () => now }, URL, URLSearchParams,
     IntersectionObserver: class { observe() {} disconnect() {} } };
-  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'app.js']) {
+  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'agent-contract.js', 'app.js']) {
     runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), context);
   }
   get('#sequence-start').listeners.get('click')();
@@ -87,7 +87,7 @@ test('planned sustained note lights sustain ring without changing score or neura
     addEventListener() {}, FlyAnimation: { create: () => fly } };
   const context = { window, document, performance: { now: () => now }, URL, URLSearchParams,
     IntersectionObserver: class { observe() {} disconnect() {} } };
-  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'components.js', 'neural-visual.js', 'app.js']) {
+  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'agent-contract.js', 'components.js', 'neural-visual.js', 'app.js']) {
     runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), context);
   }
   const connectome = get('#connectome-view').svgById;
@@ -136,7 +136,7 @@ function bootScripted(search) {
     SimulationViews: { musicTrack: () => '', trackProgress: () => () => {}, connectomeView: () => '', activityGraph: () => '', actionChannels: () => '' } };
   const context = { window, document, performance: { now: () => now }, URL, URLSearchParams,
     IntersectionObserver: class { observe() {} disconnect() {} } };
-  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'app.js']) {
+  for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'agent-contract.js', 'app.js']) {
     runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), context);
   }
   const stepTo = target => { now = target; const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(now)); };
@@ -156,7 +156,8 @@ test('scripted controller plays the whole sequence through PlayerSession, ignore
   assert.equal(app.get('#player-misses').textContent, '0'); assert.equal(app.get('#player-errors').textContent, '0');
   assert.ok(app.neuralEvents.every(event => event.result === 'HIT'));
   const summary = app.window.MoscaSession.summary();
-  assert.equal(summary.controller.kind, 'scripted-test'); assert.equal(summary.performance.hits, 20); assert.equal(summary.compute, null);
+  assert.equal(summary.controller.kind, 'scripted-test'); assert.equal(summary.performance.hits, 20);
+  assert.equal(summary.compute.schema, 'mosca-compute/1'); assert.ok(summary.compute.decisions > 0, 'agent runs are measured, apart from the task result');
   assert.doesNotMatch(JSON.stringify(summary.controller), /neural/i);
   // Restart replays the same script from the beginning.
   app.get('#sequence-reset').listeners.get('click')();
@@ -171,6 +172,7 @@ test('without a controller parameter the human keyboard drives the run and the s
   app.start(); app.stepTo(160); app.press('j'); app.stepTo(4000);
   const summary = app.window.MoscaSession.summary();
   assert.equal(summary.controller.kind, 'human-keyboard'); assert.equal(summary.performance.hits, 1); assert.equal(summary.performance.misses, 19);
+  assert.equal(summary.compute, null, 'a human player has no decision latency to report');
   const refused = bootScripted('?controller=neural-model');
   assert.match(refused.get('#transport-note').textContent, /Controlador desconhecido: neural-model/);
   assert.equal(refused.window.MoscaSession, undefined);

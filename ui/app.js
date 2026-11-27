@@ -25,17 +25,19 @@
     timeline = window.MusicTimeline.create(sequence);
     player = window.PlayerSession.create(sequence);
     const query = new URLSearchParams(window.location.search), requested = query.get("controller");
+    // Every non-human controller is an agent behind AgentContract: it sees an observation and returns actions.
+    let chosen = null;
     if (requested === "scripted-perfect") {
-      agent = window.ActionSource.createScripted(window.ActionSource.perfectReplay(sequence), { label: "script de teste: toca cada nota prevista" });
+      chosen = window.ActionSource.createScripted(window.ActionSource.perfectReplay(sequence), { label: "script de teste: toca cada nota prevista" });
     } else if (requested === "reactive-baseline") {
       const seed = query.get("seed") === null ? window.ActionSource.REACTIVE_DEFAULTS.seed : Number(query.get("seed"));
-      agent = window.ActionSource.createReactive(sequence, { seed });
+      chosen = window.ActionSource.createReactive({ seed });
     } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
-    if (agent) source = agent;
+    if (chosen) { agent = window.AgentContract.createRunner(chosen, { sequence }); source = agent; }
   }
   catch (error) { reportError(error.message); return; }
   // One summary per run; a test script or baseline agent is never presented as a neural model.
-  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params, sequence, snapshot: player.snapshot() }) });
+  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params, compute: agent ? agent.metrics() : null, sequence, snapshot: player.snapshot() }) });
   $("#controller-label").textContent = agent
     ? `Controlador: ${source.label} (não é modelo neural; teclado desativado; a mosca toca só quando o agente age).`
     : "Controlador: teclado (humano).";

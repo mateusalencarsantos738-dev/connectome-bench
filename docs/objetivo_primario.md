@@ -11,15 +11,15 @@
 ## Estado verificado (2026-11-27, sobre o commit `6218831` mais as alterações locais deste passo)
 
 - **FACT:** a tela tem a mosca animada, a sequência de notas em trilha horizontal, o painel neural demonstrativo, o placar e a avaliação (`PlayerSession`: HIT/WRONG/OUTSIDE/MISS, janela de ±150 ms). Teclado, script de teste e agente usam o mesmo caminho de avaliação.
-- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 78 passam.
+- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 84 passam.
 - **FACT:** com `?controller=scripted-perfect` o script toca todas as notas (23 de 23 no navegador); isso prova a ligação, não um agente.
 - **FACT** (`ui/README.md`, `ui/app.js`): **no modo teclado**, as patas da mosca seguem a coreografia das notas planejadas mesmo que ninguém acione nada; as ações avaliadas acrescentam reações. Ou seja, nesse modo ela "toca a partitura" por ilustração. Com um agente no comando (script ou reativo) a mão só segue as ações dele. A tela também ainda não mostra notas caindo até uma linha de acerto como no Guitar Hero.
 
 ## Etapas propostas (HYPOTHESIS de plano; cada uma só vale depois de testada)
 
 1. **Tela de jogo.** Pistas E1–E5 com notas descendo até a linha de acerto; a mosca toca em resposta à **ação decidida** (não à nota planejada); feedback de acerto/erro e placar na mesma tela. Critério: testes automatizados mais observação no navegador de que nota, ação e julgamento coincidem no tempo.
-2. **Agente com interface própria** (linha de base reativa implementada em 2026-11-27; falta o contrato de observação/ação formal e a medição de custo). Observação (notas dentro de uma janela de antecipação) → ação (canal ou nada) em passos de tempo fixos. Primeiro controlador: uma linha de base **reativa e não neural**, com latência de reação e taxa de erro configuráveis e semente fixa, para a mosca jogar de forma imperfeita e visível. Rótulo próprio; nunca "neural".
-3. **Registro e comparação.** Resumo por sessão (já existe `mosca-run-summary/1`) mais métricas de tarefa e de custo em campos separados (latência de decisão, memória), medidos de verdade.
+2. **Agente com interface própria** (linha de base reativa e contrato formal de observação → ação implementados em 2026-11-27, `ui/agent-contract.js`; falta a ponte para um modelo externo). Observação (notas dentro de uma janela de antecipação) → ação (canal ou nada) em passos de tempo fixos. Primeiro controlador: uma linha de base **reativa e não neural**, com latência de reação e taxa de erro configuráveis e semente fixa, para a mosca jogar de forma imperfeita e visível. Rótulo próprio; nunca "neural".
+3. **Registro e comparação.** Resumo por sessão (`mosca-run-summary/1`) com métricas de tarefa e de custo em campos separados. Feito: latência de decisão medida por execução (`mosca-compute/1`). Falta: memória e uma medição com resolução útil para modelos mais pesados.
 4. **Agente neural (ciência).** Modelo fundamentado em dados de conectoma controlando as ações, com contrato de observação e ação, os quatro controles com mesmo orçamento e hardware registrados. Só aqui aparece afirmação científica, e limitada à tarefa, ao modelo e ao hardware testados.
 
 ## Limites que continuam valendo

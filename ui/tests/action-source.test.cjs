@@ -5,15 +5,25 @@ const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
 const window = {};
-for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js']) {
-  runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), { window });
+for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'agent-contract.js']) {
+  runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), { window, performance });
 }
-const { ActionSource, PlayerSession, MusicTimeline, MockData, SustainDemo } = window;
+const { ActionSource, AgentContract, PlayerSession, MusicTimeline, MockData, SustainDemo } = window;
 const demoSequence = () => MusicTimeline.fromChannels(MockData);
 const sustainSequence = () => { const base = demoSequence(); return MusicTimeline.normalize([...base.events, ...SustainDemo], base.durationMs); };
 const plain = value => JSON.parse(JSON.stringify(value));
+const runnerFor = (sequence, agent) => AgentContract.createRunner(agent, { sequence, now: () => 0 });
+const oneNote = (channel, timestampMs, durationMs = 4000) => MusicTimeline.normalize([{ type: 'NOTE_EVENT', eventId: 'n1', channel, timestampMs, durationMs: 180 }], durationMs);
+// Plays a whole run through a runner and PlayerSession, like the app does on every frame.
+const playThrough = (sequence, runner, step) => {
+  const session = PlayerSession.create(sequence), actions = [];
+  const deliver = t => { for (const action of runner.due(t)) { actions.push(action); session.attempt(action.channel, action.atMs); } };
+  for (let t = 0; t <= sequence.durationMs; t += step) { deliver(t); session.advance(t); }
+  deliver(sequence.durationMs); session.advance(sequence.durationMs);
+  return { actions: plain(actions), snapshot: session.snapshot() };
+};
 
-test('only human and scripted-test controllers exist; a model label is rejected', () => {
+test('only human, scripted-test and reactive-baseline controllers exist; a model label is rejected', () => {
   assert.deepEqual(Object.values(ActionSource.KINDS).sort(), ['human-keyboard', 'reactive-baseline', 'scripted-test']);
   const sequence = demoSequence(), snapshot = PlayerSession.create(sequence).snapshot();
   for (const kind of ['neural-model', 'connectome', '', undefined, null]) {
@@ -28,18 +38,6 @@ test('scripted actions are validated: channel, finite non-negative time, non-dec
     assert.throws(() => ActionSource.createScripted(bad));
   }
   assert.doesNotThrow(() => ActionSource.createScripted([{ channel: 'E1', atMs: 100 }, { channel: 'E2', atMs: 100 }]));
-  assert.throws(() => ActionSource.createScripted([]).due(NaN));
-});
-
-test('due() delivers each action once, in order, only when its own time is reached; reset replays', () => {
-  const source = ActionSource.createScripted([{ channel: 'E1', atMs: 100 }, { channel: 'E2', atMs: 100 }, { channel: 'E3', atMs: 400 }]);
-  assert.deepEqual(plain(source.due(99)), []);
-  assert.deepEqual(plain(source.due(100)), [{ channel: 'E1', atMs: 100 }, { channel: 'E2', atMs: 100 }]);
-  assert.deepEqual(plain(source.due(100)), []);
-  assert.deepEqual(plain(source.due(5000)), [{ channel: 'E3', atMs: 400 }]);
-  assert.deepEqual(plain(source.due(5000)), []);
-  source.reset();
-  assert.equal(source.due(5000).length, 3);
 });
 
 test('perfectReplay plays every planned note once at its own timestamp, in sequence order', () => {
@@ -52,18 +50,15 @@ test('perfectReplay plays every planned note once at its own timestamp, in seque
   assert.throws(() => ActionSource.perfectReplay({}));
 });
 
-test('a scripted source and a human using the same actions get identical judgments from PlayerSession', () => {
+test('a scripted agent through the runner and a human using the same actions get identical judgments', () => {
   const sequence = sustainSequence(), actions = ActionSource.perfectReplay(sequence);
-  const viaScript = PlayerSession.create(sequence), source = ActionSource.createScripted(actions);
-  for (const action of source.due(sequence.durationMs)) viaScript.attempt(action.channel, action.atMs);
-  viaScript.advance(sequence.durationMs);
+  const viaRunner = playThrough(sequence, runnerFor(sequence, ActionSource.createScripted(actions)), 16).snapshot;
   const viaHuman = PlayerSession.create(sequence);
   for (const action of actions) viaHuman.attempt(action.channel, action.atMs);
   viaHuman.advance(sequence.durationMs);
-  assert.equal(JSON.stringify(viaScript.snapshot()), JSON.stringify(viaHuman.snapshot()));
-  const result = viaScript.snapshot();
-  assert.equal(result.hits, sequence.events.length); assert.equal(result.score, 100 * sequence.events.length);
-  assert.equal(result.wrong + result.outside + result.misses, 0); assert.equal(result.accuracy, 100);
+  assert.equal(JSON.stringify(viaRunner), JSON.stringify(viaHuman.snapshot()));
+  assert.equal(viaRunner.hits, sequence.events.length); assert.equal(viaRunner.score, 100 * sequence.events.length);
+  assert.equal(viaRunner.wrong + viaRunner.outside + viaRunner.misses, 0); assert.equal(viaRunner.accuracy, 100);
 });
 
 test('a script that presses wrong channels is judged WRONG; planned notes alone never count as actions', () => {
@@ -76,63 +71,54 @@ test('a script that presses wrong channels is judged WRONG; planned notes alone 
   assert.equal(idle.snapshot().attempts, 0); assert.equal(idle.snapshot().misses, sequence.events.length);
 });
 
-test('summary is deterministic, labelled, task-only and says compute was not measured', () => {
+test('summary: task result is deterministic and labelled; compute is a separate measurement, null when not measured', () => {
   const run = () => {
-    const sequence = sustainSequence(), session = PlayerSession.create(sequence);
-    for (const action of ActionSource.perfectReplay(sequence)) session.attempt(action.channel, action.atMs);
-    session.advance(sequence.durationMs);
-    return ActionSource.summarize({ kind: 'scripted-test', label: 'script de teste', sequence, snapshot: session.snapshot() });
+    const sequence = sustainSequence(), runner = runnerFor(sequence, ActionSource.createScripted(ActionSource.perfectReplay(sequence), { label: 'script de teste' }));
+    const { snapshot } = playThrough(sequence, runner, 16);
+    return { sequence, snapshot, runner };
   };
-  const first = run(), second = run();
-  assert.equal(JSON.stringify(first), JSON.stringify(second));
-  assert.equal(first.schema, 'mosca-run-summary/1');
-  assert.deepEqual(plain(first.controller), { kind: 'scripted-test', label: 'script de teste', params: null });
-  assert.match(first.disclaimer, /Não são atividade neural/);
-  assert.equal(first.compute, null); assert.match(first.computeNote, /não foram medidos/);
-  assert.equal(first.task.notesPlanned, 23); assert.equal(first.performance.hits, 23); assert.equal(first.performance.score, 2300);
-  assert.equal(first.results.length, 23); assert.ok(first.results.every(item => item.result === 'HIT' && item.deltaMs === 0));
-  assert.ok(Object.isFrozen(first) && Object.isFrozen(first.performance) && Object.isFrozen(first.results));
-  assert.ok(!JSON.stringify(first).match(/timestamp|Date|\d{4}-\d{2}-\d{2}T/i));
+  const a = run(), b = run();
+  const noCompute = ActionSource.summarize({ kind: 'scripted-test', label: 'script de teste', sequence: a.sequence, snapshot: a.snapshot });
+  assert.equal(JSON.stringify(noCompute), JSON.stringify(ActionSource.summarize({ kind: 'scripted-test', label: 'script de teste', sequence: b.sequence, snapshot: b.snapshot })));
+  assert.equal(noCompute.schema, 'mosca-run-summary/1');
+  assert.deepEqual(plain(noCompute.controller), { kind: 'scripted-test', label: 'script de teste', params: null });
+  assert.match(noCompute.disclaimer, /Não são atividade neural/);
+  assert.equal(noCompute.compute, null); assert.match(noCompute.computeNote, /não foram medidos/);
+  assert.equal(noCompute.task.notesPlanned, 23); assert.equal(noCompute.performance.hits, 23); assert.equal(noCompute.performance.score, 2300);
+  assert.equal(noCompute.results.length, 23); assert.ok(noCompute.results.every(item => item.result === 'HIT' && item.deltaMs === 0));
+  assert.ok(Object.isFrozen(noCompute) && Object.isFrozen(noCompute.performance) && Object.isFrozen(noCompute.results));
+  assert.ok(!JSON.stringify(noCompute).match(/timestamp|Date|\d{4}-\d{2}-\d{2}T/i));
+  const withCompute = ActionSource.summarize({ kind: 'scripted-test', label: 'x', compute: a.runner.metrics(), sequence: a.sequence, snapshot: a.snapshot });
+  assert.equal(withCompute.compute.schema, 'mosca-compute/1'); assert.ok(withCompute.compute.decisions > 0); assert.match(withCompute.computeNote, /medida nesta execução/);
+  assert.equal(JSON.stringify(withCompute.performance), JSON.stringify(noCompute.performance), 'measurement must not change the task result');
 });
 
 // ---- Reactive baseline agent (non-neural) ----
-const playThrough = (sequence, agent, step) => {
-  const session = PlayerSession.create(sequence), actions = [];
-  const deliver = t => { for (const action of agent.due(t)) { actions.push(action); session.attempt(action.channel, action.atMs); } };
-  for (let t = 0; t <= sequence.durationMs; t += step) { deliver(t); session.advance(t); }
-  deliver(sequence.durationMs); session.advance(sequence.durationMs);
-  return { actions: plain(actions), snapshot: session.snapshot() };
-};
-const oneNote = (channel, timestampMs, durationMs = 4000) => MusicTimeline.normalize([{ type: 'NOTE_EVENT', eventId: 'n1', channel, timestampMs, durationMs: 180 }], durationMs);
-
-test('reactive agent validates its parameters and is never a neural model', () => {
-  const sequence = demoSequence();
-  for (const bad of [{ seed: -1 }, { seed: 1.5 }, { seed: NaN }, { lookaheadMs: 50 }, { reactionMs: 5000 }, { tickMs: 0 }, { wrongRate: 2 },
-    { wrongRate: 0.6, skipRate: 0.6 }, { unknown: 1 }]) assert.throws(() => ActionSource.createReactive(sequence, bad), undefined, JSON.stringify(bad));
-  assert.throws(() => ActionSource.createReactive({}), /inválida/);
-  const agent = ActionSource.createReactive(sequence, { seed: 5 });
+test('reactive agent validates its parameters and is never labelled neural', () => {
+  for (const bad of [{ seed: -1 }, { seed: 1.5 }, { seed: NaN }, { lookaheadMs: 50 }, { reactionMs: 5000 }, { wrongRate: 2 },
+    { wrongRate: 0.6, skipRate: 0.6 }, { unknown: 1 }, { tickMs: 10 }]) assert.throws(() => ActionSource.createReactive(bad), undefined, JSON.stringify(bad));
+  const agent = ActionSource.createReactive({ seed: 5 });
   assert.equal(agent.kind, 'reactive-baseline'); assert.match(agent.label, /agente reativo \(linha de base\) · semente 5/);
   assert.doesNotMatch(agent.label, /neural|conectoma|mosca/i); assert.equal(agent.params.seed, 5); assert.ok(Object.isFrozen(agent.params));
+  assert.equal(agent.observation.lookaheadMs, 600);
+  assert.equal(ActionSource.createReactive({ lookaheadMs: 800 }).observation.lookaheadMs, 800);
 });
 
 test('the same seed gives the same actions whatever the frame timing; another seed differs; reset replays', () => {
-  const sequence = demoSequence();
-  const make = seed => ActionSource.createReactive(sequence, { seed });
+  const sequence = demoSequence(), make = seed => runnerFor(sequence, ActionSource.createReactive({ seed }));
   const base = playThrough(sequence, make(1), 16).actions;
-  assert.equal(JSON.stringify(playThrough(sequence, make(1), 33).actions), JSON.stringify(base));
-  assert.equal(JSON.stringify(playThrough(sequence, make(1), 7).actions), JSON.stringify(base));
-  assert.equal(JSON.stringify(playThrough(sequence, make(1), sequence.durationMs).actions), JSON.stringify(base));
+  for (const step of [7, 33, sequence.durationMs]) assert.equal(JSON.stringify(playThrough(sequence, make(1), step).actions), JSON.stringify(base), `step ${step}`);
   assert.notEqual(JSON.stringify(playThrough(sequence, make(2), 16).actions), JSON.stringify(base));
-  const agent = make(1); playThrough(sequence, agent, 16); agent.reset();
-  assert.equal(JSON.stringify(playThrough(sequence, agent, 16).actions), JSON.stringify(base));
+  const runner = make(1); playThrough(sequence, runner, 16); runner.reset();
+  assert.equal(JSON.stringify(playThrough(sequence, runner, 16).actions), JSON.stringify(base));
   assert.ok(base.every((action, i) => i === 0 || action.atMs >= base[i - 1].atMs), 'actions are delivered in non-decreasing time');
 });
 
 test('the agent never acts on a note before it enters its lookahead window plus the minimum reaction time', () => {
   const lookaheadMs = 600, minReactionMs = 50;
   for (let seed = 0; seed < 60; seed++) {
-    const agent = ActionSource.createReactive(oneNote('E1', 3000), { seed, lookaheadMs, minReactionMs, timingJitterMs: 300, skipRate: 0, wrongRate: 0 });
-    const actions = agent.due(4000);
+    const runner = runnerFor(oneNote('E1', 3000), ActionSource.createReactive({ seed, lookaheadMs, minReactionMs, timingJitterMs: 300, skipRate: 0, wrongRate: 0 }));
+    const actions = runner.due(4000);
     assert.equal(actions.length, 1);
     assert.ok(actions[0].atMs >= 3000 - lookaheadMs + minReactionMs, `seed ${seed} acted at ${actions[0].atMs}`);
   }
@@ -140,24 +126,24 @@ test('the agent never acts on a note before it enters its lookahead window plus 
 
 test('extreme rates behave exactly: skip all, wrong on all, perfect when there is no noise', () => {
   const sequence = demoSequence();
-  assert.equal(ActionSource.createReactive(sequence, { skipRate: 1, wrongRate: 0 }).due(4000).length, 0);
-  const skipped = playThrough(sequence, ActionSource.createReactive(sequence, { skipRate: 1, wrongRate: 0 }), 16).snapshot;
+  assert.equal(runnerFor(sequence, ActionSource.createReactive({ skipRate: 1, wrongRate: 0 })).due(4000).length, 0);
+  const skipped = playThrough(sequence, runnerFor(sequence, ActionSource.createReactive({ skipRate: 1, wrongRate: 0 })), 16).snapshot;
   assert.equal(skipped.misses, sequence.events.length); assert.equal(skipped.score, 0);
   for (let seed = 0; seed < 20; seed++) {
-    const [action] = ActionSource.createReactive(oneNote('E3', 2000), { seed, skipRate: 0, wrongRate: 1 }).due(4000);
+    const [action] = runnerFor(oneNote('E3', 2000), ActionSource.createReactive({ seed, skipRate: 0, wrongRate: 1 })).due(4000);
     assert.notEqual(action.channel, 'E3'); assert.match(action.channel, /^E[1-5]$/);
   }
-  const noNoise = ActionSource.createReactive(sequence, { skipRate: 0, wrongRate: 0, timingJitterMs: 0, reactionJitterMs: 0, reactionMs: 50 });
+  const noNoise = runnerFor(sequence, ActionSource.createReactive({ skipRate: 0, wrongRate: 0, timingJitterMs: 0, reactionJitterMs: 0, reactionMs: 50 }));
   const perfect = playThrough(sequence, noNoise, 16).snapshot;
   assert.equal(perfect.hits, sequence.events.length); assert.equal(perfect.wrong + perfect.outside + perfect.misses, 0);
 });
 
-test('default agent plays imperfectly but reproducibly (regression pin for seed 1) and its summary is labelled', () => {
-  const sequence = demoSequence(), agent = ActionSource.createReactive(sequence, { seed: 1 });
-  const { snapshot } = playThrough(sequence, agent, 16);
+test('default agent plays imperfectly but reproducibly (regression pin for seed 1, unchanged by the contract) and its summary is labelled', () => {
+  const sequence = demoSequence(), agent = ActionSource.createReactive({ seed: 1 }), runner = runnerFor(sequence, agent);
+  const { snapshot } = playThrough(sequence, runner, 16);
   assert.deepEqual([snapshot.hits, snapshot.wrong, snapshot.outside, snapshot.misses, snapshot.score], [18, 2, 0, 0, 1800]);
   assert.equal(snapshot.hits + snapshot.wrong + snapshot.outside + snapshot.misses, snapshot.resolved);
-  const summary = ActionSource.summarize({ kind: agent.kind, label: agent.label, params: agent.params, sequence, snapshot });
+  const summary = ActionSource.summarize({ kind: runner.kind, label: runner.label, params: runner.params, compute: runner.metrics(), sequence, snapshot });
   assert.equal(summary.controller.kind, 'reactive-baseline'); assert.equal(summary.controller.params.seed, 1);
-  assert.equal(summary.compute, null); assert.match(summary.disclaimer, /Não são atividade neural/);
+  assert.equal(summary.compute.decisions, 401); assert.match(summary.disclaimer, /Não são atividade neural/);
 });
