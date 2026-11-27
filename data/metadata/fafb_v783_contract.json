@@ -1,0 +1,77 @@
+{
+  "dataset_id": "flywire-fafb",
+  "contract_version": "1.1",
+  "name": "FlyWire FAFB whole-brain connectome",
+  "snapshot": "783",
+  "organism": "Drosophila melanogaster",
+  "sex": "female",
+  "anatomical_scope": "adult brain, central brain and optic lobes",
+  "responsible_team": "FlyWire Consortium; Codex distribution",
+  "source_url": "https://codex.flywire.ai/api/download?dataset=fafb",
+  "publication_doi": "10.1038/s41586-024-07558-y",
+  "references": [
+    "https://www.nature.com/articles/s41586-024-07558-y",
+    "https://www.nature.com/articles/s41586-024-07686-5",
+    "https://codex.flywire.ai/faq?dataset=fafb",
+    "https://codex.flywire.ai/about_flywire"
+  ],
+  "license": {
+    "status": "VERIFIED",
+    "name": "CC BY-NC 4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/",
+    "evidence": "https://home.flywire.ai/guidelines states that all data available in Codex snapshot 783 are public-release FlyWire data under CC BY-NC 4.0; both local files match the current official Codex FAFB/783 objects by exact size and MD5.",
+    "checked_at": "2026-10-09",
+    "redistribution": "Noncommercial sharing and adaptation under CC BY-NC 4.0 with attribution, license link and change notice; commercial use requires separate permission.",
+    "attribution": "Credit FlyWire Consortium; co-cite Dorkenwald et al. 2024 and Schlegel et al. 2024 per official FlyWire citation table, plus applicable column sources and Codex DOI 10.13140/RG.2.2.35928.67844; link the license and indicate modifications.",
+    "artifacts": {
+      "connections_princeton": {
+        "status": "VERIFIED",
+        "name": "CC BY-NC 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc/4.0/",
+        "evidence": "https://home.flywire.ai/guidelines plus matched official Codex object: https://storage.googleapis.com/flywire-data/codex/data/fafb/783/connections_princeton.csv.gz",
+        "checked_at": "2026-10-09",
+        "attribution": "FlyWire Consortium; Dorkenwald et al. 2024; Codex DOI 10.13140/RG.2.2.35928.67844.",
+        "redistribution": "Noncommercial under CC BY-NC 4.0 conditions."
+      },
+      "consolidated_cell_types": {
+        "status": "VERIFIED",
+        "name": "CC BY-NC 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc/4.0/",
+        "evidence": "https://home.flywire.ai/guidelines plus matched official Codex object: https://storage.googleapis.com/flywire-data/codex/data/fafb/783/consolidated_cell_types.csv.gz",
+        "checked_at": "2026-10-09",
+        "attribution": "FlyWire Consortium; Schlegel et al. 2024; Codex DOI 10.13140/RG.2.2.35928.67844.",
+        "redistribution": "Noncommercial under CC BY-NC 4.0 conditions."
+      }
+    }
+  },
+  "artifact_provenance": {
+    "connections_princeton": {
+      "official_object_url": "https://storage.googleapis.com/flywire-data/codex/data/fafb/783/connections_princeton.csv.gz",
+      "official_size_bytes": 68456801,
+      "official_md5": "5e5101c6ffc17d7e300541d8f71842c1",
+      "checked_at": "2026-10-09",
+      "identity_status": "VERIFIED_CURRENT_OBJECT",
+      "historical_acquisition_status": "UNVERIFIED",
+      "documented_request": {"endpoint": "https://codex.flywire.ai/api/download_resource", "dataset": "fafb", "data_product": "connections_princeton", "api_token": "required but not recorded"},
+      "notes": "Manifest timestamp is local validation, not proven download time; export pipeline version and historical request log are absent."
+    },
+    "consolidated_cell_types": {
+      "official_object_url": "https://storage.googleapis.com/flywire-data/codex/data/fafb/783/consolidated_cell_types.csv.gz",
+      "official_size_bytes": 901707,
+      "official_md5": "18cc628156bede3129c0e19d14cf52d6",
+      "checked_at": "2026-10-09",
+      "identity_status": "VERIFIED_CURRENT_OBJECT",
+      "historical_acquisition_status": "UNVERIFIED",
+      "documented_request": {"endpoint": "https://codex.flywire.ai/api/download_resource", "dataset": "fafb", "data_product": "consolidated_cell_types", "api_token": "required but not recorded"},
+      "notes": "Manifest timestamp is local validation, not proven download time; export pipeline version and historical request log are absent."
+    }
+  },
+  "coverage_notes": [
+    "Connection rows, directed neuron pairs and structural synapse counts are distinct quantities.",
+    "Cell-type coverage is evaluated by root_id intersection, without implying every neuron has a type."
+  ],
+  "limitations": [
+    "nt_type is predicted, not directly measured ground truth.",
+    "Synapse detection and proofreading can contain false negatives and false positives; thresholds depend on analysis."
+  ]
+}
