@@ -691,6 +691,39 @@ input[type=checkbox] {
   font:7px var(--mono);
   color:var(--muted);
 }
+.player-controls {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:12px;
+  padding:0 19px 12px;
+  font:9px var(--mono);
+  color:#b1c4ce;
+}
+.key-map { display:flex; flex-wrap:wrap; gap:7px; }
+.key-map label { display:flex; align-items:center; gap:3px; }
+.key-map input, .tolerance-control input {
+  box-sizing:border-box;
+  width:28px;
+  border:1px solid #36505d;
+  border-radius:3px;
+  padding:4px 2px;
+  background:#101f28;
+  color:#d6e4e8;
+  font:11px var(--mono);
+  text-align:center;
+}
+.tolerance-control input { width:50px; }
+.scoreboard {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin:0 19px 8px;
+  font:9px var(--mono);
+  color:#94aeb9;
+}
+.scoreboard b { color:#e1eacf; font-weight:600; }
+.player-feedback { margin:0 19px 12px; min-height:14px; color:#b1c4ce; font:10px var(--mono); }
 .transport {
   display:flex;
   gap:16px;

@@ -95,6 +95,19 @@ test('reduced motion retains event information with fixed modest emphasis, no fa
   h.controller.setReducedMotion(false);assert.notEqual(h.root.elements.get('visual-E1-node-0').attrs.opacity,opacity);
   h.update(700);assert.equal(h.level('visual-E1-node-0'),0);
 });
+test('only evaluated outcomes create scored visual pulses with different intensities',()=>{
+  const h=setup();
+  const outcome=(result,eventId)=>({type:'EVALUATED_ACTION',result,eventId,channel:'E1',timestampMs:100});
+  assert.equal(h.level('visual-E1-node-0'),0);
+  assert.equal(h.controller.receiveEvaluated(outcome('HIT','hit')),true);
+  h.update(140);assert.equal(h.level('visual-E1-node-0'),1);
+  assert.equal(h.graph.elements.get('neural-trace-E1').attrs['data-last-result'],'HIT');
+  h.controller.reset();
+  assert.equal(h.controller.receiveEvaluated(outcome('MISS','miss')),true);
+  h.update(140);assert.equal(h.level('visual-E1-node-0'),.2);
+  assert.equal(h.controller.receiveEvaluated(outcome('MISS','miss')),false);
+  assert.throws(()=>h.controller.receiveEvaluated({type:'NOTE_EVENT'}),/Resultado/);
+});
 test('unchanged timeline drives notes, pause, resume, reset, completion and error safely',()=>{
   const h=setup();let now=0,id=0;const frames=new Map();
   const player=music.create(music.fromChannels(window.MockData),{now:()=>now,requestFrame:fn=>{frames.set(++id,fn);return id;},cancelFrame:id=>frames.delete(id)});
@@ -166,4 +179,50 @@ test('demo start/end stream reconciles track and rings after a delayed frame and
   for(const channel of Object.keys(api.channelMap))assert.equal(h.root.elements.get(`sustain-${channel}`).attrs.opacity,'0');
   for(const [i,event] of sequence.events.entries())if(event.sustainMs>0)assert.equal(root.elements.get(`track-note-${i}`).attrs['data-note-state'],'ended');
   player.reset();assert.equal(frames.size,0);player.start();advance(4000);assert.equal(ends.length,6);assert.equal(frames.size,0);
+});
+test('hold shows sustain ring from timestampMs without changing series, intensity or trace; non-sustain notes are ignored',()=>{
+  const h=setup();
+  const baseTrace=h.graph.elements.get('neural-trace-E1').attrs.d;
+  assert.equal(h.controller.hold(note('E1',100,'short')),false);
+  assert.equal(h.controller.hold({...note('E1',100,'zero'),sustainMs:0}),false);
+  const beforeInvalid=h.snapshot();
+  for(const bad of [null,{},{...note(),type:'OTHER'},{...note(),eventId:''},{...note(),channel:'E9'},{...note(),timestampMs:-1},{...note(),durationMs:0},{...note(),sustainMs:-1},{...note(),sustainMs:NaN},{...note('E1',3500),sustainMs:600}]) {
+    assert.throws(()=>h.controller.hold(bad));
+  }
+  assert.equal(h.snapshot(),beforeInvalid);
+  const sustained={...note('E1',200,'hold-1'),sustainMs:1000};
+  assert.equal(h.controller.hold(sustained),true);
+  h.update(199);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+  h.update(200);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  assert.equal(h.root.elements.get('sustain-E2').attrs.opacity,'0');
+  for(const id of [...api.channelMap.E1.nodes,...api.channelMap.E1.edges])assert.equal(h.level(id),0);
+  assert.equal(h.graph.elements.get('neural-trace-E1').attrs.d,baseTrace);
+  h.controller.release({type:'NOTE_END',eventId:'hold-1',channel:'E1',timestampMs:1200});
+  h.update(1200);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+});
+test('hold preserves ring across overlapping holds on same channel and clears on end, error or reset while pause freezes',()=>{
+  const h=setup();
+  const a={...note('E1',100,'h-a'),sustainMs:1000},b={...note('E1',300,'h-b'),sustainMs:1500};
+  assert.equal(h.controller.hold(a),true);assert.equal(h.controller.hold(b),true);
+  h.update(500,'paused');const frozen=h.snapshot();
+  assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  h.update(500,'paused');assert.equal(h.snapshot(),frozen);
+  h.controller.release({type:'NOTE_END',eventId:'h-a',channel:'E1',timestampMs:1100});
+  h.update(1100);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  h.controller.release({type:'NOTE_END',eventId:'h-b',channel:'E1',timestampMs:1800});
+  h.update(1800);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+  h.controller.hold(a);h.update(500,'ended');assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+  h.controller.hold(a);h.update(500,'error');assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+  h.controller.hold(a);h.update(500,'running');assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  h.controller.reset();assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'0');
+});
+test('planned hold does not consume seen and allows receiveEvaluated with the same eventId',()=>{
+  const h=setup();
+  assert.equal(h.controller.hold({...note('E1',200,'demo-hold-1'),sustainMs:1000}),true);
+  h.update(220);assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  assert.equal(h.level('visual-E1-node-0'),0);
+  assert.equal(h.controller.receiveEvaluated({type:'EVALUATED_ACTION',result:'HIT',eventId:'demo-hold-1',channel:'E1',timestampMs:220}),true);
+  h.update(260);assert.equal(h.level('visual-E1-node-0'),1);
+  assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
+  assert.equal(h.controller.receiveEvaluated({type:'EVALUATED_ACTION',result:'HIT',eventId:'demo-hold-1',channel:'E1',timestampMs:220}),false);
 });

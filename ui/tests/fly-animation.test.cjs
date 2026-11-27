@@ -227,3 +227,47 @@ test('pause freezes a sustain, resume does not pluck again; reset, late frame an
     assert.equal(h.frames.size,0);assert.equal(h.timers.size,0);
   }
 });
+
+test('evaluated actions alone drive hit, combo, error and missed-note reactions', () => {
+  const h=setup();h.controller.resetTimeline();
+  h.controller.renderTimeline({positionMs:100,status:'running'});
+  assert.equal(h.controller.snapshot().state,'IDLE');
+  const action=(result,channel,timestampMs,combo=0)=>({type:'EVALUATED_ACTION',eventId:`${result}-${timestampMs}`,result,channel,timestampMs,combo});
+  h.controller.actionEvent(action('HIT','E2',100,1));
+  h.controller.renderTimeline({positionMs:145,status:'running'});
+  assert.equal(h.controller.snapshot().state,'ACERTO');
+  assert.ok(Number(h.elements.get('#string-feedback').attrs.opacity)>0);
+  h.controller.actionEvent(action('HIT','E4',200,3));
+  h.controller.renderTimeline({positionMs:245,status:'running'});
+  assert.equal(h.controller.snapshot().state,'COMBO');
+  h.controller.actionEvent(action('WRONG','E1',300));
+  h.controller.renderTimeline({positionMs:345,status:'running'});
+  assert.equal(h.controller.snapshot().state,'ERRO');
+  assert.equal(h.elements.get('#string-feedback').attrs.opacity,'0');
+  h.controller.actionEvent(action('MISS','E3',500));
+  h.controller.renderTimeline({positionMs:545,status:'running'});
+  assert.equal(h.controller.snapshot().state,'ERRO');
+  h.controller.resetTimeline();assert.equal(h.controller.snapshot().state,'IDLE');
+  assert.equal(h.frames.size,0);
+});
+test('wrong-key attempt strums briefly while an unattended miss does not', () => {
+  const pose = result => {
+    const h=setup();h.controller.resetTimeline();
+    h.controller.actionEvent({type:'EVALUATED_ACTION',eventId:result,result,channel:'E2',timestampMs:100,combo:0});
+    h.controller.renderTimeline({positionMs:145,status:'running'});
+    return h.elements.get('#contact-marker').attrs.transform;
+  };
+  assert.notEqual(pose('WRONG'),pose('MISS'));
+});
+
+test('a missed player note does not silence a scheduled guitar pose', () => {
+  const h = setup(); h.controller.resetTimeline();
+  h.controller.noteEvent({ type: 'NOTE_EVENT', eventId: 'planned', channel: 'E4', timestampMs: 250, durationMs: 180 });
+  h.controller.actionEvent({ type: 'EVALUATED_ACTION', eventId: 'miss-earlier', result: 'MISS', channel: 'E1', timestampMs: 270, combo: 0 });
+  h.controller.renderTimeline({ positionMs: 295, status: 'running' });
+  assert.equal(h.controller.snapshot().state, 'ERRO');
+  assert.ok(Number(h.elements.get('#string-feedback').attrs.opacity) > 0);
+  const hand = h.elements.get('#strumming-arm').attrs.d;
+  h.controller.renderTimeline({ positionMs: 340, status: 'running' });
+  assert.notEqual(h.elements.get('#strumming-arm').attrs.d, hand);
+});

@@ -4,8 +4,8 @@
   const $ = selector => document.querySelector(selector);
   const start = $("#sequence-start"), pause = $("#sequence-pause"), reset = $("#sequence-reset");
   const agentView = $("#fly-agent-view"), stateSelect = $("#fly-state"), pauseButton = $("#fly-pause");
-  let animation = null, observer = null, loadedSvg = null, timeline = null, activeNotes = [], sequenceMode = false;
-  let sequence, selectedId, neural;
+  let animation = null, observer = null, loadedSvg = null, timeline = null, sequenceMode = false;
+  let sequence, selectedId, neural, player;
   const sustainToggle = $("#sustain-demo");
   sustainToggle.checked = new URLSearchParams(window.location.search).get("sustain") === "1";
   sustainToggle.addEventListener("change", () => {
@@ -22,6 +22,7 @@
     sequence = window.MusicTimeline.fromChannels(data);
     if (sustainToggle.checked) sequence = window.MusicTimeline.normalize([...sequence.events, ...window.SustainDemo], sequence.durationMs);
     timeline = window.MusicTimeline.create(sequence);
+    player = window.PlayerSession.create(sequence);
   }
   catch (error) { reportError(error.message); return; }
   $("#music-track").innerHTML = views.musicTrack(data, sequence);
@@ -38,6 +39,59 @@
   } catch (error) { reportError(`Painel neural: ${error.message}`); return; }
   const changeNeuralMotion = event => neural.setReducedMotion(event.matches);
   motionPreference.addEventListener("change", changeNeuralMotion);
+
+  const keyInputs = [...document.querySelectorAll('[data-key-channel]')];
+  const keyMap = Object.fromEntries(keyInputs.map(input => [input.dataset.keyChannel, input.value.toLowerCase()]));
+  const heldKeys = new Set();
+  const toleranceInput = $('#hit-tolerance');
+  function updateScore() {
+    const result = player.snapshot();
+    $('#player-score').textContent = String(result.score);
+    $('#player-combo').textContent = String(result.combo);
+    $('#player-accuracy').textContent = `${result.accuracy.toFixed(1)}%`;
+    $('#player-hits').textContent = String(result.hits);
+    $('#player-errors').textContent = String(result.wrong + result.outside);
+    $('#player-misses').textContent = String(result.misses);
+  }
+  function publish(outcomes, positionMs) {
+    for (const outcome of outcomes) {
+      neural.receiveEvaluated(outcome);
+      animation?.actionEvent(outcome);
+      selectChannel(outcome.channel);
+      const label = { HIT: 'Acerto', WRONG: 'Canal incorreto', OUTSIDE: 'Fora da janela', MISS: 'Nota perdida' }[outcome.result];
+      $('#player-feedback').textContent = `${label} · ${outcome.channel} · ${outcome.expectedEventId || 'sem nota esperada'}`;
+    }
+    if (outcomes.length) {
+      updateScore();
+      const info = { ...timeline.snapshot(), positionMs };
+      neural.update(info);
+      animation?.renderTimeline(info);
+    }
+  }
+  keyInputs.forEach(input => input.addEventListener('change', () => {
+    const channel = input.dataset.keyChannel, next = input.value.toLowerCase();
+    if (!/^[a-z]$/.test(next) || Object.entries(keyMap).some(([id, key]) => id !== channel && key === next)) {
+      input.value = keyMap[channel].toUpperCase();
+      $('#player-feedback').textContent = 'Escolha uma letra diferente para cada canal.';
+      return;
+    }
+    keyMap[channel] = next; input.value = next.toUpperCase();
+  }));
+  toleranceInput.addEventListener('change', () => {
+    try { player.setToleranceMs(Number(toleranceInput.value)); }
+    catch (error) { toleranceInput.value = String(player.snapshot().toleranceMs); $('#player-feedback').textContent = error.message; }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName || '') || event.target?.isContentEditable) return;
+    const key = event.key.toLowerCase();
+    const channel = Object.keys(keyMap).find(id => keyMap[id] === key);
+    if (!channel || timeline.snapshot().status !== 'running' || heldKeys.has(key)) return;
+    event.preventDefault(); heldKeys.add(key);
+    const atMs = timeline.positionNow();
+    publish(player.attempt(channel, atMs), atMs);
+  });
+  document.addEventListener('keyup', event => heldKeys.delete(event.key.toLowerCase()));
+  window.addEventListener('blur', () => heldKeys.clear());
 
   function selectChannel(id) {
     id = id || null;
@@ -70,6 +124,7 @@
     $("#fly-motion-note").textContent = info.reducedMotion ? "Movimento reduzido: poses fixas por evento · sem áudio." : "Movimentos demonstrativos · sem áudio ou atividade neural validada.";
   }
   function updateTime(info) {
+    publish(player.advance(info.positionMs), info.positionMs);
     neural.update(info);
     updateTrack(info);
     animation && sequenceMode && animation.renderTimeline(info);
@@ -78,8 +133,6 @@
     $("#sequence-progress").textContent = `${info.processed} / ${info.total}`;
     const x = 42 + (info.durationMs ? info.positionMs / info.durationMs : 0) * 568;
     document.querySelectorAll("[data-playhead]").forEach(element => element.setAttribute("transform", `translate(${x} 0)`));
-    activeNotes = activeNotes.filter(note => info.positionMs < note.timestampMs + (note.sustainMs || note.durationMs));
-    if (sequenceMode) selectChannel(activeNotes.at(-1)?.channel);
   }
   function updateControls(info) {
     neural.update(info);
@@ -90,6 +143,8 @@
     pause.disabled = !busy; reset.disabled = !animation;
     pause.textContent = info.status === "paused" ? "Retomar" : "Pausar";
     stateSelect.disabled = !animation || busy;
+    toleranceInput.disabled = busy;
+    keyInputs.forEach(input => { input.disabled = busy; });
     document.querySelectorAll("[data-select-channel]").forEach(button => { button.disabled = busy; });
     if (sequenceMode) {
       animation?.renderTimeline(info);
@@ -101,15 +156,15 @@
       pauseButton.title = pauseButton.getAttribute("aria-label");
     }
   }
-  timeline.on("RESET", () => { sequenceMode = true; activeNotes = []; neural.reset(); animation?.resetTimeline(); });
-  timeline.on("NOTE_EVENT", event => { neural.receive(event); activeNotes.push(event); animation?.noteEvent(event); });
-  timeline.on("NOTE_END", event => {
-    neural.release(event); animation?.noteEnd(event);
-    activeNotes = activeNotes.filter(note => note.eventId !== event.eventId);
-  });
+  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
+  // The score and neural response use evaluated actions; scheduled notes
+  // still choreograph the fly's illustrative hands and sustained frets,
+  // and mark planned sustain rings without triggering neural pulses.
+  timeline.on("NOTE_EVENT", event => { neural.hold(event); animation?.noteEvent(event); });
+  timeline.on("NOTE_END", event => { neural.release(event); animation?.noteEnd(event); });
   timeline.on("TIME_UPDATE", updateTime);
   timeline.on("STATE", updateControls);
-  timeline.on("ERROR", info => { updateTrack(info); neural.reset(); activeNotes = []; animation?.renderTimeline(info); selectChannel(null); updateControls(info); reportError(info.error); reset.disabled = !animation; });
+  timeline.on("ERROR", info => { updateTrack(info); neural.reset(); animation?.renderTimeline(info); selectChannel(null); updateControls(info); reportError(info.error); reset.disabled = !animation; });
   function togglePause() { timeline.snapshot().status === "paused" ? timeline.resume() : timeline.pause(); }
   start.addEventListener("click", () => timeline.start());
   pause.addEventListener("click", togglePause);

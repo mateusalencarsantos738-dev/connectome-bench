@@ -43,6 +43,7 @@ window.MusicTimeline = (() => {
     let status = sequence.events.length ? "ready" : "empty", positionMs = 0, cursor = 0;
     let frame = null, anchor = 0, base = 0, generation = 0, destroyed = false, error = null;
     const snapshot = () => ({ status, positionMs, processed: cursor, total: sequence.events.length, durationMs: sequence.durationMs, error });
+    const positionNow = () => status === "running" ? Math.min(sequence.durationMs, Math.max(positionMs, base + now() - anchor)) : positionMs;
     function emit(type, payload) { for (const fn of listeners.get(type) || []) fn(payload); }
     function stop() { if (frame !== null) cancel(frame); frame = null; }
     function fail(cause) {
@@ -92,7 +93,7 @@ window.MusicTimeline = (() => {
       listeners.get(type).add(fn); return () => listeners.get(type)?.delete(fn);
     }
     function destroy() { stop(); destroyed = true; generation++; listeners.clear(); }
-    return Object.freeze({ on, start, pause, resume, reset, snapshot, destroy });
+    return Object.freeze({ on, start, pause, resume, reset, snapshot, positionNow, destroy });
   }
   return Object.freeze({ normalize, fromChannels, create });
 })();

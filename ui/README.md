@@ -1,4 +1,4 @@
-# Estação visual — Etapas 1, 2, 3, 4 e 4.5
+# Estação visual — interação musical demonstrativa
 
 Interface conceitual com agente animado, independente dos módulos de pesquisa. O repositório não possuía
 frontend, framework, sistema de estilos ou rotas. Esta tela usa HTML, CSS e
@@ -29,8 +29,58 @@ nesse caso a ilustração permanece estática e a interface orienta usar o servi
 - `music-timeline.js`: validação, ordenação, relógio monotônico e emissão de eventos.
 - `fly-animation.js`: estados, poses coordenadas, pausa e ciclo de animação.
 - `neural-visual.js`: resposta visual aos eventos recebidos, intensidade e curva complementar.
+- `player-session.js`: avaliação determinística das ações do jogador e métricas da sessão.
 - `tests/fly-animation.test.cjs`: transições, interrupções, pausa, suspensão e
   movimento reduzido; execute `node --test ui/tests/fly-animation.test.cjs`.
+
+## Interação por teclado
+
+DECISION (2026-10-22): usar as teclas iniciais **A, S, D, J, K** para E1–E5.
+As cinco letras podem ser alteradas antes de iniciar; devem ser distintas.
+Iniciar ativa a janela de quatro segundos. Apenas um `keydown` físico por tecla
+pressionada registra uma tentativa; repetição automática é ignorada. Pausa não
+aceita tentativas, Retomar preserva a posição e Reiniciar limpa resultados.
+As notas em `mock-data.js` continuam sendo **expectativas**, não ações executadas.
+O `NOTE_EVENT` do transporte atualiza o progresso, coreografa as patas da mosca
+e, quando há `sustainMs > 0`, acende o anel tracejado no painel neural apenas como
+indicador visual; `NOTE_END` solta a posição da nota sustentada e apaga o anel
+correspondente. Isso não pontua nem gera pulso ou intensidade neural por conta própria.
+As notas sustentadas opcionais avaliam apenas o início; esta etapa não julga a
+duração de uma tecla segurada.
+
+`PlayerSession` usa a posição monotônica do `MusicTimeline`. Para cada ação,
+escolhe a nota ainda pendente mais próxima dentro da janela temporal inclusiva
+de ±150 ms, ajustável entre 40 e 300 ms antes da execução. Empates seguem a
+ordem estável da sequência. Canal correto gera `HIT`; canal diferente consome
+a nota e gera `WRONG`. Uma ação sem nota na janela gera `OUTSIDE` e não consome
+nenhuma nota. Nota não resolvida após o fim da janela gera `MISS` automaticamente.
+Cada nota é resolvida no máximo uma vez. Os resultados contêm ID da nota
+esperada, canal, instante previsto, instante da ação quando existe e diferença
+temporal. Nenhuma tolerância depende do BPM ilustrativo da tela.
+
+Pontuação: 100 por `HIT`, zero nos demais resultados. Combo conta acertos
+consecutivos e zera em `WRONG`, `OUTSIDE` ou `MISS`. Precisão é
+`HIT / (HIT + WRONG + OUTSIDE + MISS) × 100`; inicia em zero.
+São métricas da tarefa demonstrativa, não medidas neurais ou de desempenho
+científico. Um `EVALUATED_ACTION` alimenta mosca, painel e gráfico com o mesmo
+relógio; a intensidade visual relativa é 1, 0,55, 0,35 e 0,20 para HIT,
+WRONG, OUTSIDE e MISS. A linha fina do gráfico continua mostrando notas
+planejadas; a linha grossa mostra apenas respostas a resultados avaliados.
+Não há áudio, entrada de instrumento externo nem simulação biológica.
+
+Verificação automatizada desta etapa:
+
+```sh
+node ui/tests/player-session.test.cjs
+node ui/tests/app-integration.test.cjs
+node ui/tests/music-timeline.test.cjs
+node ui/tests/fly-animation.test.cjs
+node ui/tests/neural-visual.test.cjs
+```
+
+As seções históricas a seguir descrevem como as etapas visuais anteriores
+foram construídas. O envio de `NOTE_EVENT` à mosca serve apenas à coreografia;
+o painel e as métricas recebem os resultados avaliados descritos acima.
 
 ## Limites do mockup
 
@@ -303,12 +353,15 @@ fixas durante as fases sem repetir a palhetada.
 
 ### Painel neural
 
-A resposta transitória mantém a subida de 40 ms e o decaimento até 600 ms,
-independentes de `sustainMs`. Um **anel tracejado** no grupo indica apenas o
-estado demonstrativo da nota sustentada; ele não prolonga a intensidade nem
-altera a curva neural visual. O módulo mantém os IDs ativos e remove somente
-a nota correspondente ao término. A presença de outra sustentação no mesmo
-canal mantém o anel visível. Pausa congela ambos; reset limpa ambos.
+No aplicativo atual, o pulso e a intensidade neural (subida de 40 ms e decaimento
+até 600 ms, independentes de `sustainMs`) continuam sendo gerados exclusivamente
+por ações avaliadas (`receiveEvaluated`). O **anel tracejado** no grupo é
+alimentado pelos eventos planejados (`NOTE_EVENT` via `hold` e `NOTE_END` via
+`release`) apenas como indicador visual demonstrativo da nota sustentada; ele não
+gera pulso, não altera `data-intensity` nem a curva neural visual e não pontua.
+O módulo mantém os IDs ativos e remove somente a nota correspondente ao término.
+A presença de outra sustentação no mesmo canal mantém o anel visível. Pausa
+congela ambos; reset limpa ambos.
 
 Em 4 s, todos os términos são processados: a mosca volta ao repouso, as barras
 terminam e os anéis desaparecem. A intensidade transitória do painel continua

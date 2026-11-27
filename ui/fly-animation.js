@@ -70,7 +70,7 @@ window.FlyAnimation = (() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     let state = "IDLE", elapsed = 0, clock = 0, lastTime = null;
     let paused = false, visible = true, destroyed = false, reduced = media.matches;
-    let timelineMode = false, notes = [], timelinePosition = 0, musicalPhase = "idle", heldChannel = null;
+    let timelineMode = false, notes = [], reaction = null, timelinePosition = 0, musicalPhase = "idle", heldChannel = null;
     let frame = null, timer = null, timerStart = 0;
     let previousPose = null, currentPose = poseFor(state, 0, 0, reduced);
     const active = () => !destroyed && !paused && visible && !document.hidden;
@@ -163,7 +163,7 @@ window.FlyAnimation = (() => {
     function setState(next) {
       if (destroyed || !Object.hasOwn(states, next)) return false;
       stopClock();
-      timelineMode = false; notes = []; musicalPhase = "idle"; heldChannel = null;
+      timelineMode = false; notes = []; reaction = null; musicalPhase = "idle"; heldChannel = null;
       svg.setAttribute("data-note-phase", "idle");
       previousPose = currentPose;
       state = next;
@@ -200,10 +200,16 @@ window.FlyAnimation = (() => {
       schedule();
     }
     function resetTimeline() {
-      stopClock(); timelineMode = true; notes = []; paused = false; previousPose = null;
+      stopClock(); timelineMode = true; notes = []; reaction = null; paused = false; previousPose = null;
       renderTimeline({ positionMs: 0, status: "ready" });
     }
-    function noteEvent(event) { if (!destroyed && timelineMode) notes.push(event); }
+    function noteEvent(event) { if (!destroyed && timelineMode) notes.push({ ...event, source: 'planned' }); }
+    function actionEvent(event) {
+      if (destroyed || !timelineMode || event?.type !== "EVALUATED_ACTION") return;
+      if (!['HIT', 'WRONG', 'OUTSIDE', 'MISS'].includes(event.result) || !Number.isFinite(event.timestampMs)) throw new Error('Resultado musical inválido.');
+      if (event.result !== 'MISS') notes.push({ eventId: event.eventId, channel: event.channel, timestampMs: event.timestampMs, durationMs: 180, source: 'action' });
+      reaction = event;
+    }
     function noteEnd(event) {
       if (destroyed || event.type !== "NOTE_END") return;
       notes = notes.filter(note => note.eventId !== event.eventId || note.channel !== event.channel || note.timestampMs + note.sustainMs !== event.timestampMs);
@@ -214,8 +220,10 @@ window.FlyAnimation = (() => {
       paused = info.status === "paused";
       notes = notes.filter(note => timelinePosition < note.timestampMs + (note.sustainMs || note.durationMs));
       if (["ended", "ready", "error"].includes(info.status)) notes = [];
-      const next = notes.length ? "TOCANDO" : "IDLE";
+      const activeReaction = !['ended', 'ready', 'error'].includes(info.status) && reaction && timelinePosition - reaction.timestampMs < (reaction.result === 'HIT' ? 400 : 500) ? reaction : null;
+      const next = activeReaction ? activeReaction.result === 'HIT' ? activeReaction.combo >= 3 ? 'COMBO' : 'ACERTO' : 'ERRO' : notes.length ? "TOCANDO" : "IDLE";
       const primary = notes.at(-1);
+      const plannedNoteActive = notes.some(note => note.source === 'planned');
       const nextPhase = !primary ? "idle" : primary.sustainMs > 0 && timelinePosition - primary.timestampMs >= Math.min(primary.durationMs, primary.sustainMs) ? "hold" : "pluck";
       const changed = state !== next || musicalPhase !== nextPhase || heldChannel !== primary?.channel;
       musicalPhase = nextPhase; heldChannel = primary?.channel;
@@ -243,6 +251,24 @@ window.FlyAnimation = (() => {
       }
       pose.strum = Math.max(-5.5, Math.min(5.5, pose.strum));
       pose.fret = Math.max(-18, Math.min(10, pose.fret));
+      if (activeReaction) {
+        const age = Math.max(0, timelinePosition - activeReaction.timestampMs);
+        const span = activeReaction.result === 'HIT' ? 400 : 500;
+        const emphasis = reduced ? 1 : Math.sin(Math.PI * Math.min(1, age / span));
+        pose.feedback = emphasis;
+        if (activeReaction.result === 'HIT') {
+          pose.y -= emphasis; pose.head -= 1.5 * emphasis;
+          if (activeReaction.combo >= 3) { pose.guitar -= .6 * emphasis; pose.strum *= 1.15; }
+        } else {
+          // An attempted wrong note still moves the strumming hand; a missed
+          // note has no physical attempt and therefore no strum.
+          // An error stops the attempted stroke, but not the separate visual
+          // choreography of scheduled notes (including a sustained note).
+          if (!plannedNoteActive && (activeReaction.result === 'MISS' || age >= 180)) pose.strum = 0;
+          if (!plannedNoteActive) pose.strings = 0;
+          pose.head += 4 * emphasis; pose.guitar += emphasis;
+        }
+      }
       render(pose);
       if (changed) notify();
     }
@@ -257,7 +283,7 @@ window.FlyAnimation = (() => {
     render();
     notify();
     schedule();
-    return Object.freeze({ setState, setPaused, setVisible, snapshot, destroy, resetTimeline, noteEvent, noteEnd, renderTimeline });
+    return Object.freeze({ setState, setPaused, setVisible, snapshot, destroy, resetTimeline, noteEvent, actionEvent, noteEnd, renderTimeline });
   }
   return Object.freeze({ states, create });
 })();

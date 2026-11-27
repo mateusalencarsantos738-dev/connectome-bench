@@ -51,13 +51,33 @@ window.NeuralVisual = (() => {
       if (!series.has(event.channel)) throw new Error(`Canal visual não mapeado: ${event.channel}`);
       if (seen.has(event.eventId)) return false;
       if (event.sustainMs !== undefined && (!Number.isFinite(event.sustainMs) || event.sustainMs < 0 || event.timestampMs + event.sustainMs > durationMs)) throw new Error('Sustentação visual inválida.');
+      if (event.strength !== undefined && (!Number.isFinite(event.strength) || event.strength < 0 || event.strength > 1)) throw new Error('Intensidade visual inválida.');
       seen.add(event.eventId);
       if (event.sustainMs > 0) holds.set(event.eventId, event);
       const values = series.get(event.channel);
       const from = Math.max(0, Math.ceil(event.timestampMs / stepMs));
       const to = Math.min(sampleCount - 1, Math.ceil((event.timestampMs + responseMs) / stepMs));
-      for (let i = from; i <= to; i++) values[i] += envelope(i * stepMs - event.timestampMs);
+      for (let i = from; i <= to; i++) values[i] += (event.strength ?? 1) * envelope(i * stepMs - event.timestampMs);
       dirty.add(event.channel);
+      return true;
+    }
+    function receiveEvaluated(outcome) {
+      if (outcome?.type !== 'EVALUATED_ACTION' || !['HIT', 'WRONG', 'OUTSIDE', 'MISS'].includes(outcome.result)) throw new Error('Resultado visual inválido.');
+      const strength = { HIT: 1, WRONG: .55, OUTSIDE: .35, MISS: .2 }[outcome.result];
+      const accepted = receive({ type: 'NOTE_EVENT', eventId: outcome.eventId, channel: outcome.channel,
+        timestampMs: outcome.timestampMs, durationMs: 180, strength });
+      if (accepted) paths.get(outcome.channel).setAttribute('data-last-result', outcome.result);
+      return accepted;
+    }
+    function hold(event) {
+      if (destroyed) return false;
+      if (!event || event.type !== 'NOTE_EVENT' || typeof event.eventId !== 'string' || !event.eventId ||
+          !Number.isFinite(event.timestampMs) || event.timestampMs < 0 || event.timestampMs > durationMs ||
+          !Number.isFinite(event.durationMs) || event.durationMs <= 0) throw new Error('Evento visual inválido.');
+      if (!series.has(event.channel)) throw new Error(`Canal visual não mapeado: ${event.channel}`);
+      if (event.sustainMs !== undefined && (!Number.isFinite(event.sustainMs) || event.sustainMs < 0 || event.timestampMs + event.sustainMs > durationMs)) throw new Error('Sustentação visual inválida.');
+      if (!(event.sustainMs > 0)) return false;
+      holds.set(event.eventId, event);
       return true;
     }
     function release(event) {
@@ -103,13 +123,13 @@ window.NeuralVisual = (() => {
     function reset() {
       if (destroyed) return;
       seen.clear(); holds.clear(); positionMs = 0; status = 'ready';
-      for (const channel of channels) { series.get(channel).fill(0); dirty.add(channel); }
+      for (const channel of channels) { series.get(channel).fill(0); dirty.add(channel); paths.get(channel).removeAttribute?.('data-last-result'); }
       paint();
     }
     function setReducedMotion(value) { if (!destroyed) { reduced = Boolean(value); paint(); } }
     function destroy() { if (destroyed) return; reset(); destroyed = true; targets.clear(); paths.clear(); series.clear(); dirty.clear(); }
     reset();
-    return Object.freeze({ receive, release, update, reset, setReducedMotion, destroy });
+    return Object.freeze({ receive, receiveEvaluated, hold, release, update, reset, setReducedMotion, destroy });
   }
   return Object.freeze({ channelMap, responseMs, attackMs, envelope, create });
 })();
