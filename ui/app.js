@@ -37,7 +37,7 @@
       // Live bridge: a separate local process (src/agents/live_server.py) decides; latency is real and the run is not reproducible.
       const seedText = query.get("seed");
       agent = window.AgentContract.createRemoteRunner(query.get("agent_url") || DEFAULT_AGENT_URL, {
-        sequence, allowedKinds: [window.ActionSource.KINDS.REACTIVE], ...(seedText === null ? {} : { seed: Number(seedText) }) });
+        sequence, allowedKinds: [window.ActionSource.KINDS.REACTIVE, window.ActionSource.KINDS.CONNECTOME], ...(seedText === null ? {} : { seed: Number(seedText) }) });
       source = agent;
     } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
     if (chosen) { agent = window.AgentContract.createRunner(chosen, { sequence }); source = agent; }
@@ -50,7 +50,8 @@
   function controllerText() {
     if (!agent) return "Controlador: teclado (humano).";
     const live = agent.transport === "http-local";
-    const nature = source.kind === window.ActionSource.KINDS.REACTIVE ? "linha de base, não é modelo neural" : "controlador de teste, não é modelo neural";
+    const nature = source.kind === window.ActionSource.KINDS.CONNECTOME ? "rede com a fiação do cérebro da mosca e leitor treinado; não é a mosca real"
+      : source.kind === window.ActionSource.KINDS.REACTIVE ? "linha de base, não é modelo neural" : "controlador de teste, não é modelo neural";
     return `Controlador: ${source.label} (${nature}; teclado desativado; a mosca toca só quando o agente age${live ? "; ao vivo: a latência real afeta o jogo e a partida não é reproduzível" : ""}).`;
   }
   $("#controller-label").textContent = agent && agent.ready ? "Controlador: agente externo (conectando…)." : controllerText();

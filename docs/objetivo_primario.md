@@ -11,7 +11,7 @@
 ## Estado verificado (2026-11-27, sobre o commit `6218831` mais as alterações locais deste passo)
 
 - **FACT:** a tela tem a mosca animada, a sequência de notas em trilha horizontal, o painel neural demonstrativo, o placar e a avaliação (`PlayerSession`: HIT/WRONG/OUTSIDE/MISS, janela de ±150 ms). Teclado, script de teste e agente usam o mesmo caminho de avaliação.
-- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 96 passam; Python: 91.
+- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 96 passam; Python: 117 (26 exigem `numpy`: rode com `venv/bin/python`).
 - **FACT** (2026-11-28, uma execução): com `python3 -m src.agents.live_server` no ar e `?controller=external`, a mosca jogou pelas decisões do processo Python (18 acertos, 2 errados, 0 perdidas, 20 notas), com ida e volta média de 11,6 ms no navegador (UNVERIFIED a estabilidade). A partida ao vivo não é reproduzível; o agente é a linha de base reativa, **não neural**.
 - **FACT:** com `?controller=scripted-perfect` o script toca todas as notas (23 de 23 no navegador); isso prova a ligação, não um agente.
 - **FACT** (`ui/README.md`, `ui/app.js`): **no modo teclado**, as patas da mosca seguem a coreografia das notas planejadas mesmo que ninguém acione nada; as ações avaliadas acrescentam reações. Ou seja, nesse modo ela "toca a partitura" por ilustração. Com um agente no comando (script ou reativo) a mão só segue as ações dele. A tela também ainda não mostra notas caindo até uma linha de acerto como no Guitar Hero.
@@ -51,6 +51,13 @@
 
 - **INFERENCE:** só aumentar a densidade ou repetir motivos **não** separa os agentes. O `ceiling` satura todos os níveis e a precisão da linha de base não cai de forma distinguível do ruído entre `easy` e `hard` (89,3 ± 4,9 contra 86,8 ± 3,9, com 25 episódios cada). Isso é esperado: o agente enxerga a janela de notas e o erro dele vem dos próprios parâmetros (`wrongRate`, `skipRate`, jitter), por nota. **Consequência:** com estas sequências, qualquer modelo razoável empata no teto e o benchmark não responde à pergunta do projeto.
 - **HYPOTHESIS (próximo passo, não implementado):** criar dificuldade restringindo a **observação**, por exemplo (a) ruído por passo na observação (canal trocado com probabilidade q, `inMs` com erro), de modo que só um agente que integra várias observações da mesma nota ao longo do tempo consiga se aproximar do teto; (b) janela de antecipação curta; (c) notas que somem. A opção (a) testa justamente integração temporal e memória, a capacidade que a hipótese do reservatório afirma ter. Cada opção precisa de semente própria no motor, para continuar determinística.
+
+## Cérebro da mosca (rede FlyWire) tocando (2026-11-28)
+
+- **FACT:** existe um agente `connectome-reservoir`: rede recorrente com a fiação do conectoma FlyWire v783 (núcleo de 127.536 neurônios) e um leitor treinado (`src/brain/`, `src/agents/brain_agent.py`, `src/agents/train_brain.py`). Ele toca **100 % das notas em 6 músicas inéditas** (as demos e 4 geradas) no motor headless, a cerca de 6 ms por decisão. Detalhes, escolhas arbitrárias e tabela em `ui/README.md`.
+- **RESULT (controle):** uma rede com **ligações aleatórias** e uma com o **mesmo grau de entrada e saída** (alvos embaralhados) também chegam a **100 %** nas mesmas músicas, com o mesmo treino. **INFERENCE:** a fiação real da mosca não é o que faz esta tarefa funcionar; ela é fácil demais para separar as redes.
+- **O que dá para dizer no vídeo, com honestidade:** "uma rede com a fiação do cérebro de uma mosca (FlyWire) aprende a tocar Guitar Hero; uma rede com ligações aleatórias também aprende, porque a tarefa é fácil. Simulação ilustrativa." **Não dizer:** que a mosca real tocou, que o cérebro dela "sabe" tocar, ou que a fiação real é melhor.
+- **UNVERIFIED:** o que acontece em uma tarefa mais difícil (por exemplo, com ruído na observação, onde só quem integra informação ao longo do tempo se aproxima do teto) e com outras sementes de rede.
 
 ## Limites que continuam valendo
 

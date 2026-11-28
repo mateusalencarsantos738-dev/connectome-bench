@@ -23,10 +23,10 @@ const playThrough = (sequence, runner, step) => {
   return { actions: plain(actions), snapshot: session.snapshot() };
 };
 
-test('only human, scripted-test and reactive-baseline controllers exist; a model label is rejected', () => {
-  assert.deepEqual(Object.values(ActionSource.KINDS).sort(), ['human-keyboard', 'reactive-baseline', 'scripted-test']);
+test('only human, scripted-test, reactive-baseline and connectome-reservoir controllers exist; a generic model label is rejected', () => {
+  assert.deepEqual(Object.values(ActionSource.KINDS).sort(), ['connectome-reservoir', 'human-keyboard', 'reactive-baseline', 'scripted-test']);
   const sequence = demoSequence(), snapshot = PlayerSession.create(sequence).snapshot();
-  for (const kind of ['neural-model', 'connectome', '', undefined, null]) {
+  for (const kind of ['neural-model', 'connectome', 'fly-brain', '', undefined, null]) {
     assert.throws(() => ActionSource.summarize({ kind, label: 'x', sequence, snapshot }), /não permitido/);
   }
   assert.equal(ActionSource.createScripted([]).kind, 'scripted-test');

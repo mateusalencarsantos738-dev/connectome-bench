@@ -1,0 +1,107 @@
+{
+ "schema": "mosca-brain-model/1",
+ "kind": "connectome-reservoir",
+ "config": {
+  "seed": 1,
+  "group_size": 6,
+  "readout_size": 2000,
+  "gain": 1.0,
+  "leak": 0.5,
+  "inhibition": 1.0,
+  "input_gain": 2.0,
+  "label_window_ms": 30.0,
+  "refractory_ms": 80.0,
+  "tau": 0.4,
+  "ridge": 1.0,
+  "tick_ms": 10,
+  "wiring": "degree",
+  "wiring_seed": 0,
+  "extra": {}
+ },
+ "datasetSha256": "445f996bf6c4b1803b9ba186189138a3061ff8623aa94c0abcf38af30a5bd48b",
+ "weightsFileSha256": "61d2c129c4334adf9dbf644d5f6d942e725a9d74233efd12b4bbd0bda4153f85",
+ "report": {
+  "tau": 0.4,
+  "validation": {
+   "accuracyPercent": 100.0,
+   "hits": 51.0,
+   "wrong": 0.0,
+   "misses": 0.0,
+   "outside": 0.0
+  },
+  "tauGrid": {
+   "0.25": {
+    "accuracyPercent": 49.213718632023095,
+    "hits": 47.0,
+    "wrong": 4.0,
+    "misses": 0.0,
+    "outside": 46.25
+   },
+   "0.3": {
+    "accuracyPercent": 60.17760017760018,
+    "hits": 48.5,
+    "wrong": 2.5,
+    "misses": 0.0,
+    "outside": 30.5
+   },
+   "0.35": {
+    "accuracyPercent": 92.82486532573732,
+    "hits": 50.25,
+    "wrong": 0.75,
+    "misses": 0.0,
+    "outside": 4.5
+   },
+   "0.4": {
+    "accuracyPercent": 100.0,
+    "hits": 51.0,
+    "wrong": 0.0,
+    "misses": 0.0,
+    "outside": 0.0
+   },
+   "0.45": {
+    "accuracyPercent": 100.0,
+    "hits": 51.0,
+    "wrong": 0.0,
+    "misses": 0.0,
+    "outside": 0.0
+   },
+   "0.5": {
+    "accuracyPercent": 100.0,
+    "hits": 51.0,
+    "wrong": 0.0,
+    "misses": 0.0,
+    "outside": 0.0
+   },
+   "0.6": {
+    "accuracyPercent": 100.0,
+    "hits": 51.0,
+    "wrong": 0.0,
+    "misses": 0.0,
+    "outside": 0.0
+   }
+  },
+  "trainSongs": [
+   "69a47de4eca2e52494cad5cfa91759d8ac723e9acf2f1c307f46253d8f56b57b",
+   "7e8ed3086b359d0bad068468f8613c183176d7fddd3295b41abaadbb6a4eeb8f",
+   "bd8d8e2d0cdb483dc371cea0226497dbea5c50f7454061b4025694736a3d6f42",
+   "7cabcf300418ee534d498ce66dcaaf9c52ebeaada875ea6c3087e701d4ec7b58",
+   "5077faeffc7057ea5ccefc9a7ab31278fae51ad548160c76677dbaf4e187d5af",
+   "593c59e17393f75f1cc17b532c91f8b26127f866bdabe189b2865b335cf88370",
+   "dd88bbf8c0458a952034812e3a94efac85bac12fec94c88e1060c0af0d2c61ca",
+   "271d134c5ec5068e5c69d3d7522d32022c2ff01f7fcc0b0b5c5a7b1a9323d50f"
+  ],
+  "validationSongs": [
+   "710654f0cd8ba4fa1bae3f36c9867684130ba309c37e26f0fd3a605a56966299",
+   "63658738ab3033b22f63b1fb2c2c7e5e0ef3b29e86a11918b9de33d784bb96c9",
+   "cf7eca63c416ee78bfca2584128d0246580acfc70436197d0f90765701ea7070",
+   "74f4a9eee547bae6e01beaeebf70fc44ad76c92ea73dda85d2967ff77ddd8a89"
+  ],
+  "seconds": 44.0
+ },
+ "versions": {
+  "python": "3.14.4",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1"
+ },
+ "note": "HYPOTHESIS. Input and readout neurons are chosen at random (arbitrary). Only the readout is trained. Not the real fly; no control networks."
+}

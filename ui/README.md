@@ -219,6 +219,56 @@ sequence = generate_sequence("hard", seed=3)    # {"durationMs", "events", "meta
   (ver `docs/objetivo_primario.md`), porque os erros dela vêm dos próprios parâmetros, não da densidade.
   A dificuldade tem de vir de restrições sobre o que o agente **observa**, ainda não implementadas.
 
+## O cérebro da mosca tocando (rede com a fiação FlyWire)
+
+DECISION (2026-11-28, pedido do usuário): o agente "cérebro" é uma **rede recorrente com a fiação do conectoma FlyWire
+v783**, mais um leitor treinado. Tipo `connectome-reservoir`. **Não é a mosca real** e o rótulo na tela diz isso.
+
+**Em palavras simples.** O conectoma é um mapa de ligações: quem está conectado a quem e com quantas sinapses (**FACT**:
+138.584 neurônios, 3.732.460 pares dirigidos, 50.666.648 sinapses). Ele **não** diz como o cérebro pensa. Então:
+1. cada nota que vai ser tocada "acende" alguns neurônios (um grupo por canal e por tempo até o acerto); **quais** neurônios
+   é uma escolha arbitrária minha, sorteada com semente, **não** biologia;
+2. o sinal corre pelas ligações reais (cada neurônio faz a média dos que chegam nele, ponderada por sinapses, menos uma
+   inibição global);
+3. lemos a atividade de outros 2.000 neurônios, também escolhidos de forma arbitrária;
+4. uma pecinha final (o leitor) aprende a traduzir isso em "aperte E3 agora". **Só o leitor aprende; a fiação é fixa.**
+
+**Escolhas que são minhas** (HYPOTHESIS, documentadas em `src/brain/reservoir.py`): todas as conexões são tratadas como
+excitatórias (os neurotransmissores no arquivo são predições e não foram usados), sem disparos, sem atrasos, sem constantes
+de tempo biológicas. O núcleo usado é o maior conjunto fortemente conectado: **127.536 neurônios (92,0%)**, 3.667.720 pares
+(97,4% das sinapses); os demais ficam de fora.
+
+```sh
+venv/bin/python -m src.agents.train_brain train    --out data/processed/brain_v1.npz --meta data/metadata/brain_v1.json
+venv/bin/python -m src.agents.train_brain evaluate --model data/processed/brain_v1.npz
+```
+
+Precisa do Python do projeto (`numpy`, `scipy`, `pandas`); com o Python do sistema os testes do cérebro são pulados. O
+carregador confere o SHA-256 do CSV contra o manifesto auditado antes de usar qualquer dado, nunca escreve em `data/raw/` e
+guarda o núcleo em `data/processed/` (ignorado pelo git). O arquivo de pesos também fica lá; se for regenerado, os últimos
+dígitos podem variar (álgebra linear), então o hash em `data/metadata/brain_v1*.json` identifica o arquivo usado aqui.
+
+**RESULT** (execução de 2026-11-28; ganho 1,0, vazamento 0,5, 8 músicas de treino, 4 de validação, 20 s cada; o limiar de
+disparo foi escolhido só na validação; avaliação em 6 músicas **que o modelo nunca viu**: as duas demos e 4 geradas, `easy`,
+`medium`, `hard` e `motif`; semente de rede = 1):
+
+| fiação | demo20 | demo23 | easy | medium | hard | motif | custo médio por decisão |
+|---|---|---|---|---|---|---|---|
+| **FlyWire (real)** | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 6,34 ms |
+| aleatória (mesmos tamanho e pesos) | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 5,46 ms |
+| mesmo grau de entrada e saída, alvos embaralhados | 100 % | 100 % | 100 % | 100 % | 100 % | 100 % | 6,16 ms |
+| linha de base reativa (sem rede) | 90,0 % | 83,3 % | 100 % | 97,5 % | 96,6 % | 97,7 % | 0,002 ms |
+
+Percentuais = acertos entre notas resolvidas; **0 erros e 0 perdidas** nas três redes. O ganho 1,1 falha por completo
+(0 %): a atividade fica presa e o leitor não separa as notas; 0,9 e 1,0 empatam na validação (escolhido 1,0).
+
+**INFERENCE (o que isso significa e o que não):** uma rede com a fiação do cérebro da mosca aprende a tocar com 100 %, **mas
+uma rede com ligações aleatórias faz exatamente o mesmo**. Para esta tarefa a fiação real **não é o que faz funcionar**. Isso
+era esperado, porque (a) a tarefa é fácil, (b) a entrada já codifica o tempo até o acerto e a rede só mistura esse sinal, e
+(c) só o leitor aprende. **Limites:** uma semente de rede por fiação; não há controle denso (127.536² ≈ 16 bilhões de pesos);
+o resultado vale para esta tarefa, este leitor e estas escolhas arbitrárias. Para dizer algo sobre o conectoma seria
+preciso uma tarefa em que as redes não empatem no teto (ver `docs/objetivo_primario.md`).
+
 Verificação automatizada desta etapa:
 
 ```sh

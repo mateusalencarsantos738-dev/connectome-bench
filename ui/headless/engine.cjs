@@ -74,7 +74,7 @@ function run() {
   const start = receive('start');
   const sequence = buildSequence(start.sequence);
   const info = start.agent;
-  const allowed = [ActionSource.KINDS.SCRIPTED, ActionSource.KINDS.REACTIVE];
+  const allowed = [ActionSource.KINDS.SCRIPTED, ActionSource.KINDS.REACTIVE, ActionSource.KINDS.CONNECTOME];
   if (!info || !allowed.includes(info.kind)) throw new Error(`Tipo de agente não permitido: ${String(info?.kind)}`);
   if (typeof info.label !== 'string' || !info.label || info.label.length > 200) throw new Error('Rótulo do agente inválido.');
   if (info.params !== null && info.params !== undefined && (typeof info.params !== 'object' || Array.isArray(info.params))) throw new Error('Parâmetros do agente inválidos.');

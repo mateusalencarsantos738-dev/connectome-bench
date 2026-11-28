@@ -2,8 +2,9 @@
    An agent proposes { channel, atMs } through AgentContract (observation -> actions); PlayerSession alone judges it.
    Nothing here is neural activity, a physiological measurement or a scientific result. */
 window.ActionSource = (() => {
-  const KINDS = Object.freeze({ HUMAN: 'human-keyboard', SCRIPTED: 'scripted-test', REACTIVE: 'reactive-baseline' });
-  // 'neural-model' is deliberately absent: a model controller needs its own contract and controls first.
+  const KINDS = Object.freeze({ HUMAN: 'human-keyboard', SCRIPTED: 'scripted-test', REACTIVE: 'reactive-baseline', CONNECTOME: 'connectome-reservoir' });
+  // 'connectome-reservoir' is a recurrent network wired like the FlyWire v783 connectome with a trained readout (src/agents/brain_agent.py).
+  // It is NOT the real fly. A generic 'neural-model' is deliberately absent: it would claim more than we can show.
   const ALLOWED = new Set(Object.values(KINDS));
   const CHANNEL = /^E[1-5]$/;
   const DISCLAIMER = 'Métricas da tarefa musical demonstrativa. Não são atividade neural, medição fisiológica nem resultado científico do ConnectomeBench.';
