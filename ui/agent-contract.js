@@ -40,12 +40,15 @@ window.AgentContract = (() => {
   // is therefore NOT reproducible; it is a live demonstration, and the measured round trip is part of what happens.
   const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
   const AGENT_SCHEMA = 'mosca-agent/1', ACTIONS_SCHEMA = 'mosca-actions/1';
-  function createRemoteRunner(baseUrl, { sequence, allowedKinds, seed, tickMs = 20, timeoutMs = 2000, fetch: fetchImpl, now = () => performance.now() } = {}) {
+  function createRemoteRunner(baseUrl, { sequence, allowedKinds, seed, tickMs, timeoutMs = 2000, onTelemetry, fetch: fetchImpl, now = () => performance.now() } = {}) {
     const url = new URL(baseUrl);
     if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname)) throw new Error('Somente endereços http locais (127.0.0.1 ou localhost) são aceitos.');
     if (!Array.isArray(sequence?.events) || !Number.isFinite(sequence?.durationMs)) throw new Error('Sequência inválida.');
     if (!Array.isArray(allowedKinds) || !allowedKinds.length) throw new Error('allowedKinds ausente.');
-    if (!Number.isInteger(tickMs) || tickMs < 5 || tickMs > 200) throw new Error('tickMs inválido.');
+    if (tickMs !== undefined && (!Number.isInteger(tickMs) || tickMs < 5 || tickMs > 200)) throw new Error('tickMs inválido.');
+    if (onTelemetry !== undefined && typeof onTelemetry !== 'function') throw new Error('onTelemetry deve ser uma função.');
+    const explicitTick = tickMs !== undefined;
+    let tick = explicitTick ? tickMs : 20; // the agent may ask for another rhythm in its hello (unless the caller fixed one)
     const send = fetchImpl || ((...args) => window.fetch(...args));
     const origin = url.origin;
     let info = null, spec = { ...DEFAULT_SPEC }, error = null, generation = 0, readyFlag = false, resetting = false;
@@ -61,7 +64,7 @@ window.AgentContract = (() => {
         throw new Error(cause?.name === 'AbortError' ? 'O agente externo não respondeu a tempo.' : (cause?.message || 'Falha ao falar com o agente externo.'));
       } finally { clearTimeout(timer); }
     }
-    function state() { queue = []; cursor = 0; samples = []; inFlight = false; lastSentTick = -tickMs; lastPosition = 0; skipped = 0; late = 0; }
+    function state() { queue = []; cursor = 0; samples = []; inFlight = false; lastSentTick = -tick; lastPosition = 0; skipped = 0; late = 0; }
     async function handshake() {
       const hello = await call('GET', '/hello');
       if (hello?.schema !== AGENT_SCHEMA) throw new Error('O endereço não é um agente Mosca (esquema inesperado).');
@@ -72,6 +75,10 @@ window.AgentContract = (() => {
       if (hello.params !== null && (typeof hello.params !== 'object' || Array.isArray(hello.params))) throw new Error('Parâmetros do agente inválidos.');
       info = { kind: hello.kind, label: hello.label, params: hello.params, implementation: String(hello.implementation || 'desconhecida') };
       spec = { lookaheadMs: o.lookaheadMs, pastMs: o.pastMs };
+      if (hello.tickMs !== undefined) {
+        if (!Number.isInteger(hello.tickMs) || hello.tickMs < 5 || hello.tickMs > 200) throw new Error('Ritmo de passos do agente inválido.');
+        if (!explicitTick) { tick = hello.tickMs; lastSentTick = -tick; }
+      }
       await resetRemote();
       readyFlag = true;
       return info;
@@ -80,6 +87,14 @@ window.AgentContract = (() => {
       const reply = await call('POST', '/reset', seed === undefined ? {} : { seed });
       if (reply?.ok !== true) throw new Error('O agente externo recusou o reinício.');
       if (typeof reply.label === 'string' && reply.label) info = { ...info, label: reply.label, params: reply.params ?? info.params };
+    }
+    // Real quantities reported by the external model (readout scores, input-group activity, mean |activity|); optional.
+    function checkTelemetry(value) {
+      if (value === undefined || value === null) return null;
+      const five = list => Array.isArray(list) && list.length === 5 && list.every(Number.isFinite);
+      if (typeof value !== 'object' || !five(value.scores) || !five(value.activity) || !Number.isFinite(value.meanAbs) || value.meanAbs < 0 ||
+          !(value.pressed === null || CHANNEL.test(value.pressed))) throw new Error('Telemetria do agente externo inválida.');
+      return Object.freeze({ scores: Object.freeze([...value.scores]), activity: Object.freeze([...value.activity]), meanAbs: value.meanAbs, pressed: value.pressed });
     }
     function arrive(actions, tick) {
       if (!Array.isArray(actions)) throw new Error('O agente externo devolveu ações inválidas.');
@@ -92,23 +107,25 @@ window.AgentContract = (() => {
         queue.splice(i, 0, Object.freeze({ channel: action.channel, atMs: at }));
       }
     }
-    function dispatch(tick) {
-      const observation = buildObservation(sequence, tick, { lookaheadMs: spec.lookaheadMs, pastMs: spec.pastMs, tickMs });
-      skipped += Math.max(0, (tick - lastSentTick) / tickMs - 1);
-      lastSentTick = tick; inFlight = true;
+    function dispatch(atTick) {
+      const observation = buildObservation(sequence, atTick, { lookaheadMs: spec.lookaheadMs, pastMs: spec.pastMs, tickMs: tick });
+      skipped += Math.max(0, (atTick - lastSentTick) / tick - 1);
+      lastSentTick = atTick; inFlight = true;
       const mine = generation, started = now();
       call('POST', '/decide', observation).then(reply => {
         if (mine !== generation) return; // answer to a previous run
         samples.push(now() - started);
         if (reply?.schema !== ACTIONS_SCHEMA) throw new Error('Resposta do agente externo com esquema inesperado.');
-        arrive(reply.actions, tick); inFlight = false;
+        const telemetry = checkTelemetry(reply.telemetry);
+        arrive(reply.actions, atTick); inFlight = false;
+        if (telemetry && onTelemetry) onTelemetry(telemetry);
       }).catch(cause => { if (mine === generation) { error = cause; inFlight = false; } });
     }
     function due(positionMs) {
       if (!Number.isFinite(positionMs)) throw new Error('Posição inválida.');
       lastPosition = positionMs;
-      const tick = Math.floor(positionMs / tickMs) * tickMs;
-      if (!error && readyFlag && !resetting && !inFlight && tick > lastSentTick) dispatch(tick);
+      const atTick = Math.floor(positionMs / tick) * tick;
+      if (!error && readyFlag && !resetting && !inFlight && atTick > lastSentTick) dispatch(atTick);
       const out = [];
       while (cursor < queue.length && queue[cursor].atMs <= positionMs) out.push(queue[cursor++]);
       return out;
@@ -127,7 +144,7 @@ window.AgentContract = (() => {
       get params() { return info?.params ?? null; }, transport: 'http-local', ready, get isReady() { return readyFlag && !error; }, get error() { return error; },
       get implementation() { return info?.implementation ?? null; }, due, reset,
       metrics: () => summarizeSamples(samples, { scope: 'Ida e volta HTTP local até o processo externo (inclui o decide() dele); tempo de parede, depende de hardware e carga. Partida ao vivo, não reproduzível.',
-        extra: { transport: 'http-local', tickMs, skippedTicks: skipped, lateActions: late } }) });
+        extra: { transport: 'http-local', tickMs: tick, skippedTicks: skipped, lateActions: late } }) });
   }
 
   // Runs an agent on fixed ticks. Same delivery contract as before: each action once, in order, when its own time is reached.

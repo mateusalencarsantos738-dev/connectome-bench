@@ -106,8 +106,11 @@ class LiveHandler(BaseHTTPRequestHandler):
         if urlsplit(self.path).path != "/hello":
             self._error(404, "Rota desconhecida."); return
         agent = self.server.agent
-        self._send(200, {"schema": AGENT_SCHEMA, "kind": agent.kind, "label": agent.label, "params": agent.params,
-                         "observation": agent.observation_spec, "implementation": "python-stdlib"})
+        hello = {"schema": AGENT_SCHEMA, "kind": agent.kind, "label": agent.label, "params": agent.params,
+                 "observation": agent.observation_spec, "implementation": getattr(agent, "implementation", "python-stdlib")}
+        if getattr(agent, "preferred_tick_ms", None):
+            hello["tickMs"] = agent.preferred_tick_ms
+        self._send(200, hello)
 
     def do_POST(self):
         if not self._guard():
@@ -129,8 +132,15 @@ class LiveHandler(BaseHTTPRequestHandler):
             problem = _validate_observation(data)
             if problem:
                 self._error(400, problem); return
-            actions = agent.decide(data)
-        self._send(200, {"schema": ACTIONS_SCHEMA, "actions": actions})
+            try:
+                actions = agent.decide(data)
+            except ValueError as error:
+                self._error(400, str(error)); return
+            telemetry = getattr(agent, "last", None)
+        reply = {"schema": ACTIONS_SCHEMA, "actions": actions}
+        if telemetry is not None:
+            reply["telemetry"] = telemetry  # real quantities of the model (readout scores, input-group activity, mean |activity|)
+        self._send(200, reply)
 
 
 def _validate_observation(data: dict) -> str | None:
@@ -163,10 +173,21 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="padrão 127.0.0.1; não exponha na rede")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--agent", choices=["reactive", "brain"], default="reactive")
+    parser.add_argument("--model", default="data/processed/brain_v1.npz", help="modelo treinado (só com --agent brain)")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
-    server = make_server(args.host, args.port, ReactiveAgent(seed=args.seed), args.verbose)
-    print(f"Agente externo (linha de base reativa, NÃO neural) em http://{args.host}:{server.server_address[1]}  — Ctrl+C para parar", flush=True)
+    if args.agent == "brain":
+        # needs numpy/scipy/pandas: run with the project's venv. Not the real fly: a network wired like the FlyWire connectome.
+        from .brain_agent import BrainModel
+        from .train_brain import build_agent
+        agent = build_agent(BrainModel.load(args.model))
+        agent.implementation = "python-numpy"
+        description = "rede com a fiação do cérebro da mosca (FlyWire v783) + leitor treinado; NÃO é a mosca real"
+    else:
+        agent, description = ReactiveAgent(seed=args.seed), "linha de base reativa, NÃO neural"
+    server = make_server(args.host, args.port, agent, args.verbose)
+    print(f"Agente externo ({description}) em http://{args.host}:{server.server_address[1]}  — Ctrl+C para parar", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

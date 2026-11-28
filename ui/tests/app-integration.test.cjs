@@ -126,10 +126,10 @@ function bootScripted(search, { fetch } = {}) {
     querySelector: get, querySelectorAll(selector) { return selector === '[data-key-channel]' ? keys : []; },
     addEventListener(type, fn) { documentListeners.set(type, fn); } };
   const media = { matches: false, addEventListener() {}, removeEventListener() {} };
-  const flyPlanned = [], flyActions = [];
+  const flyPlanned = [], flyActions = [], liveCalls = [];
   const fly = { resetTimeline() {}, noteEvent(event) { flyPlanned.push(event); }, noteEnd() {}, actionEvent(event) { flyActions.push(event); }, renderTimeline() {},
     snapshot() { return { paused: false }; }, setPaused() {}, setVisible() {}, setState() {}, destroy() {} };
-  const neural = { receiveEvaluated(event) { neuralEvents.push(event); }, hold() {}, release() {}, update() {}, reset() {}, setReducedMotion() {}, destroy() {} };
+  const neural = { receiveEvaluated(event) { neuralEvents.push(event); }, hold() {}, release() {}, update() {}, reset() {}, setLive(levels) { liveCalls.push(levels); }, setReducedMotion() {}, destroy() {} };
   const window = { location: { search, href: `http://127.0.0.1/${search}` }, matchMedia: () => media,
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; }, cancelAnimationFrame(id) { frames.delete(id); },
     fetch, addEventListener() {}, FlyAnimation: { create: () => fly }, NeuralVisual: { create: () => neural },
@@ -141,7 +141,7 @@ function bootScripted(search, { fetch } = {}) {
   }
   const stepTo = target => { now = target; const due = [...frames.values()]; frames.clear(); due.forEach(fn => fn(now)); };
   const press = key => documentListeners.get('keydown')({ key, repeat: false, target: { tagName: 'BODY' }, preventDefault() {} });
-  return { window, get, neuralEvents, flyPlanned, flyActions, stepTo, press, start: () => get('#sequence-start').listeners.get('click')() };
+  return { window, get, neuralEvents, flyPlanned, flyActions, liveCalls, stepTo, press, start: () => get('#sequence-start').listeners.get('click')() };
 }
 
 test('scripted controller plays the whole sequence through PlayerSession, ignores the keyboard and is never labelled neural', () => {
@@ -258,4 +258,33 @@ test('live external agent: if it fails in the middle of the run the run is pause
   app.start(); app.stepTo(40); await flushAsync(); app.stepTo(60); await flushAsync(); app.stepTo(80); await flushAsync(); await flushAsync();
   assert.match(app.get('#transport-note').textContent, /Agente externo falhou: O agente externo respondeu HTTP 500\. A partida foi pausada\./);
   assert.equal(app.get('#agent-motion-status').textContent, 'Sequência pausada');
+});
+
+test('live connectome-wired agent: its real readout scores drive the neural panel and the page says it is not the real fly', async () => {
+  const agent = fakeAgentWindow.ActionSource.createReactive({ seed: 1 });
+  const hello = { schema: 'mosca-agent/1', kind: 'connectome-reservoir', label: 'rede com a fiação do cérebro da mosca (FlyWire v783, 127.536 neurônios) + leitor treinado · semente 1',
+    params: { trainedReadoutOnly: true }, observation: agent.observation, implementation: 'fake-numpy', tickMs: 10 };
+  const reply = (status, json) => ({ ok: status < 400, status, json: async () => json });
+  let n = 0;
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) : undefined;
+    if (path === '/hello') return reply(200, hello);
+    if (path === '/reset') { agent.reset(); return reply(200, { ok: true, label: hello.label, params: hello.params }); }
+    n++;
+    return reply(200, { schema: 'mosca-actions/1', actions: agent.decide(body).map(a => ({ channel: a.channel, atMs: a.atMs })),
+      telemetry: { scores: [0.1 * (n % 10), 0.5, 1.7, -0.3, 0], activity: [0, 0, 0, 0, 0], meanAbs: 0.0825, pressed: null } });
+  };
+  const app = bootScripted('?controller=external', { fetch });
+  await flushAsync(); await flushAsync();
+  assert.match(app.get('#controller-label').textContent, /rede com a fiação do cérebro da mosca e leitor treinado; não é a mosca real; teclado desativado.*ao vivo/);
+  app.start();
+  for (let t = 10; t <= 600; t += 10) { app.stepTo(t); await flushAsync(); }
+  assert.ok(app.liveCalls.length > 10, 'the panel received live levels');
+  assert.ok(app.liveCalls.every(levels => levels.length === 5 && levels.every(v => v >= 0 && v <= 1)), 'scores are clipped to 0..1 for the panel');
+  assert.equal(app.liveCalls.at(-1)[2], 1, '1.7 clipped to 1'); assert.equal(app.liveCalls.at(-1)[3], 0, '-0.3 clipped to 0');
+  assert.match(app.get('#neural-frame-state').textContent, /REDE FLYWIRE · ATIVIDADE MÉDIA 0\.083/);
+  assert.match(app.get('.intensity-legend span').textContent, /PONTUAÇÃO DO LEITOR POR TECLA \(MODELO\)/);
+  const summary = app.window.MoscaSession.summary();
+  assert.equal(summary.controller.kind, 'connectome-reservoir'); assert.equal(summary.controller.transport, 'http-local'); assert.equal(summary.compute.tickMs, 10);
+  assert.doesNotMatch(app.get('#controller-label').textContent, /reativo|linha de base/);
 });

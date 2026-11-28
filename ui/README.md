@@ -269,6 +269,33 @@ era esperado, porque (a) a tarefa é fácil, (b) a entrada já codifica o tempo 
 o resultado vale para esta tarefa, este leitor e estas escolhas arbitrárias. Para dizer algo sobre o conectoma seria
 preciso uma tarefa em que as redes não empatem no teto (ver `docs/objetivo_primario.md`).
 
+### Cérebro ao vivo na tela
+
+```sh
+venv/bin/python -m src.agents.live_server --agent brain --model data/processed/brain_v1.npz --port 8790
+python3 -m http.server 8000 --bind 127.0.0.1 --directory ui
+# abra http://127.0.0.1:8000/index.html?controller=external&seed=1 e clique em "Iniciar sequência"
+```
+
+- O servidor serve o agente-cérebro no mesmo protocolo de antes, com duas adições: o `GET /hello` pode trazer `tickMs`
+  (o ritmo de passos que a rede espera: 10 ms) e o `POST /decide` pode devolver `telemetry` (**números reais do modelo**:
+  pontuação do leitor para cada tecla, atividade média dos neurônios de entrada de cada canal e a atividade média absoluta da
+  rede). A tela valida os dois campos; telemetria inválida pausa a partida com o motivo.
+- **Painel neural:** com o cérebro ao vivo, o desenho do painel passa a mostrar a **pontuação do leitor por tecla** (cada grupo E1–E5
+  acende conforme a nota que o modelo dá àquela tecla, limitada a 0 a 1), com a legenda "PONTUAÇÃO DO LEITOR POR TECLA (MODELO)" e a
+  atividade média da rede no canto. **O desenho dos neurônios continua ilustrativo e a associação grupo-tecla é conceitual**; o que muda
+  é que a intensidade deixa de ser um pulso desenhado e passa a ser uma grandeza real do modelo, que não é do cérebro da mosca real.
+- **Passos pulados:** se a ligação demora, a tela pula passos (contados) e o agente **refaz os passos perdidos** com as posições
+  anteriores das notas (até 50 passos), para a rede manter o próprio passo de tempo. Uma observação repetida não avança a rede e um
+  tempo que volta é recusado (HTTP 400).
+- **Medição ao vivo** (simulação em Node em tempo real, quadros de 16 ms, contra o servidor vivo; 2 execuções de 4 s na demo de 20 notas):
+  **20 de 20 notas em ambas, sem erros nem perdidas**; ida e volta média de 24 a 26 ms (p95 30 a 39 ms, máx 32 a 48 ms) com cerca de 120
+  decisões, ≈ 280 passos pulados e 20 ações atrasadas (todas executadas "agora", dentro da janela de acerto). Direto no servidor, com
+  passos consecutivos: 7,2 ms por decisão. Valores de execuções isoladas.
+- **UNVERIFIED:** a partida completa **dentro do navegador** com o cérebro não foi observada: o painel estava oculto e a página
+  pausa sozinha quando fica oculta. O comportamento da página com o cérebro está coberto por testes de integração com um servidor simulado e
+  pela simulação em Node, não por uma gravação da tela.
+
 Verificação automatizada desta etapa:
 
 ```sh

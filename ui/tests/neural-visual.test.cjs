@@ -226,3 +226,25 @@ test('planned hold does not consume seen and allows receiveEvaluated with the sa
   assert.equal(h.root.elements.get('sustain-E1').attrs.opacity,'.8');
   assert.equal(h.controller.receiveEvaluated({type:'EVALUATED_ACTION',result:'HIT',eventId:'demo-hold-1',channel:'E1',timestampMs:220}),false);
 });
+test('live model levels drive each channel group instead of the illustrative pulses; null restores them; reset clears them',()=>{
+  const h=setup();
+  h.controller.setLive([1,0.5,0,0.25,0]);
+  const first=ch=>api.channelMap[ch].nodes[0];
+  assert.equal(h.level(first('E1')),1);assert.equal(h.level(first('E2')),0.5);assert.equal(h.level(first('E3')),0);assert.equal(h.level(first('E4')),0.25);
+  for(const id of api.channelMap.E1.edges)assert.equal(h.level(id),1);
+  // an evaluated action on E3 changes the activity graph series but no longer lights the nodes while a model is live
+  h.controller.receiveEvaluated({type:'EVALUATED_ACTION',result:'HIT',eventId:'a1',channel:'E3',timestampMs:100});h.update(140);
+  assert.equal(h.level(first('E3')),0);
+  assert.ok(h.graph.elements.get('neural-trace-E3').attrs.d.includes(',65.00'),'the trace of evaluated actions is still drawn');
+  h.controller.setLive(null);
+  assert.equal(h.level(first('E3')),1,'illustrative pulses are back');assert.equal(h.level(first('E1')),0);
+  h.controller.setLive([0,0,0,0,1]);h.controller.reset();
+  assert.equal(h.level(first('E5')),0,'reset clears the live levels');
+});
+test('live levels are validated and ignored after destroy',()=>{
+  const h=setup();
+  for(const bad of [undefined,'x',[],[1,1,1,1],[1,1,1,1,1,1],[1,1,1,1,NaN],[1,1,1,1,1.01],[1,1,1,1,-0.1],[1,1,1,1,'1'],{length:5}])
+    assert.throws(()=>h.controller.setLive(bad),/Níveis ao vivo inválidos/,String(bad));
+  const before=h.snapshot();assert.throws(()=>h.controller.setLive([2,0,0,0,0]));assert.equal(h.snapshot(),before);
+  h.controller.destroy();assert.doesNotThrow(()=>h.controller.setLive([1,1,1,1,1]));
+});

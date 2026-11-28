@@ -38,6 +38,7 @@ window.NeuralVisual = (() => {
     }
     let positionMs = 0, status = 'ready', destroyed = false, reduced = Boolean(reducedMotion);
     const holds = new Map();
+    let live = null; // per-channel levels reported by a running model (0..1); null = illustrative pulses from evaluated actions
     const rings = new Map(channels.map(channel => [channel, root.querySelector(`#sustain-${channel}`)]));
     if ([...rings.values()].some(ring => !ring)) throw new Error("Indicador de sustentação ausente.");
     const seen = new Set(), dirty = new Set(channels);
@@ -95,7 +96,7 @@ window.NeuralVisual = (() => {
     function paint() {
       for (const [id, held] of holds) if (positionMs >= held.timestampMs + held.sustainMs || ['ended','error'].includes(status)) holds.delete(id);
       for (const channel of channels) rings.get(channel).setAttribute('opacity', [...holds.values()].some(note => note.channel === channel && positionMs >= note.timestampMs) ? '.8' : '0');
-      const levels = Object.fromEntries(channels.map(channel => [channel, intensity(channel)]));
+      const levels = Object.fromEntries(channels.map((channel, i) => [channel, live ? live[i] : intensity(channel)]));
       for (const target of targets.values()) {
         const level = Math.min(1, [...target.channels].reduce((sum, channel) => sum + levels[channel], 0));
         // Reduced motion: fixed subdued emphasis while active, no fading or geometry motion.
@@ -120,8 +121,16 @@ window.NeuralVisual = (() => {
       // End freezes the last frame, including unfinished responses. No tail clock.
       paint();
     }
+    // Show real levels of a running model (e.g. the readout score of each key) instead of the illustrative pulses.
+    function setLive(levels) {
+      if (destroyed) return;
+      if (levels !== null && (!Array.isArray(levels) || levels.length !== channels.length || levels.some(v => !Number.isFinite(v) || v < 0 || v > 1))) throw new Error('Níveis ao vivo inválidos.');
+      live = levels === null ? null : Float64Array.from(levels);
+      paint();
+    }
     function reset() {
       if (destroyed) return;
+      live = null;
       seen.clear(); holds.clear(); positionMs = 0; status = 'ready';
       for (const channel of channels) { series.get(channel).fill(0); dirty.add(channel); paths.get(channel).removeAttribute?.('data-last-result'); }
       paint();
@@ -129,7 +138,7 @@ window.NeuralVisual = (() => {
     function setReducedMotion(value) { if (!destroyed) { reduced = Boolean(value); paint(); } }
     function destroy() { if (destroyed) return; reset(); destroyed = true; targets.clear(); paths.clear(); series.clear(); dirty.clear(); }
     reset();
-    return Object.freeze({ receive, receiveEvaluated, hold, release, update, reset, setReducedMotion, destroy });
+    return Object.freeze({ receive, receiveEvaluated, hold, release, update, reset, setLive, setReducedMotion, destroy });
   }
   return Object.freeze({ channelMap, responseMs, attackMs, envelope, create });
 })();

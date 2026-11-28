@@ -37,7 +37,8 @@
       // Live bridge: a separate local process (src/agents/live_server.py) decides; latency is real and the run is not reproducible.
       const seedText = query.get("seed");
       agent = window.AgentContract.createRemoteRunner(query.get("agent_url") || DEFAULT_AGENT_URL, {
-        sequence, allowedKinds: [window.ActionSource.KINDS.REACTIVE, window.ActionSource.KINDS.CONNECTOME], ...(seedText === null ? {} : { seed: Number(seedText) }) });
+        sequence, allowedKinds: [window.ActionSource.KINDS.REACTIVE, window.ActionSource.KINDS.CONNECTOME], onTelemetry: showModelActivity,
+        ...(seedText === null ? {} : { seed: Number(seedText) }) });
       source = agent;
     } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
     if (chosen) { agent = window.AgentContract.createRunner(chosen, { sequence }); source = agent; }
@@ -47,6 +48,13 @@
   window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params,
     transport: agent?.transport ?? "in-page", implementation: agent?.implementation ?? "javascript",
     compute: agent ? agent.metrics() : null, sequence, snapshot: player.snapshot() }) });
+  // Real quantities of the external model drive the neural panel: each group shows the readout's score for its key.
+  function showModelActivity(telemetry) {
+    if (!neural) return;
+    neural.setLive(telemetry.scores.map(value => Math.max(0, Math.min(1, value))));
+    $("#neural-frame-state").textContent = `REDE FLYWIRE · ATIVIDADE MÉDIA ${telemetry.meanAbs.toFixed(3)}`;
+    $(".intensity-legend span").textContent = "PONTUAÇÃO DO LEITOR POR TECLA (MODELO)";
+  }
   function controllerText() {
     if (!agent) return "Controlador: teclado (humano).";
     const live = agent.transport === "http-local";

@@ -162,3 +162,42 @@ test('a live run against a local agent plays the whole sequence through PlayerSe
   assert.ok(delivered.every(a => /^E[1-5]$/.test(a.channel) && a.atMs >= 0 && a.atMs <= sequence.durationMs));
   assert.equal(runner.error, null);
 });
+
+test('the agent may ask for its own tick rhythm; an explicit option wins; invalid rhythms are refused', async () => {
+  const server = fakeServer({ hello: { tickMs: 10 } }), runner = await ready(server, { tickMs: undefined });
+  runner.due(0); await flush(); runner.due(7); await flush();
+  assert.equal(server.pending[0].observation.tickMs, 10);
+  answer(server.pending[0], []); await flush();
+  runner.due(25); await flush();
+  assert.equal(server.pending[1].observation.timeMs, 20, 'ticks follow the 10 ms rhythm the agent asked for');
+  assert.equal(runner.metrics().tickMs, 10);
+  const fixed = await ready(fakeServer({ hello: { tickMs: 10 } }), { tickMs: 40 });
+  assert.equal(fixed.metrics().tickMs, 40);
+  for (const bad of [3, 1.5, 500, '10', null]) {
+    const refused = make(fakeServer({ hello: { tickMs: bad } }), { tickMs: undefined });
+    await assert.rejects(refused.ready, /Ritmo de passos/, String(bad));
+  }
+});
+
+test('telemetry from the model is validated, delivered once per answer and ignored when stale or absent', async () => {
+  const got = [], good = { scores: [0.1, 0.2, 0.9, 0, 0], activity: [0, 0, 0.3, 0, 0], meanAbs: 0.08, pressed: 'E3' };
+  const server = fakeServer(), runner = await ready(server, { onTelemetry: t => got.push(t) });
+  runner.due(0); await flush();
+  server.pending[0].answer(200, { schema: 'mosca-actions/1', actions: [], telemetry: good }); await flush();
+  assert.equal(got.length, 1); assert.deepEqual(plain(got[0]), good); assert.ok(Object.isFrozen(got[0]) && Object.isFrozen(got[0].scores));
+  runner.due(25); await flush(); answer(server.pending[1], []); await flush();
+  assert.equal(got.length, 1, 'no telemetry field: nothing to show');
+  runner.due(45); await flush();
+  const stale = server.pending[2]; runner.reset(); await flush(); await flush();
+  stale.answer(200, { schema: 'mosca-actions/1', actions: [], telemetry: good }); await flush();
+  assert.equal(got.length, 1, 'an answer from the previous run is ignored');
+  assert.equal(runner.error, null);
+  assert.throws(() => AgentContract.createRemoteRunner('http://127.0.0.1:1', { sequence, allowedKinds: KINDS, fetch: fakeServer().fetch, onTelemetry: 5 }), /onTelemetry/);
+  for (const bad of [{ ...good, scores: [1, 2, 3, 4] }, { ...good, scores: [1, 2, 3, 4, NaN] }, { ...good, activity: 'x' }, { ...good, meanAbs: -1 }, { ...good, pressed: 'E9' },
+    { ...good, meanAbs: 'x' }, 'not an object', 7]) {
+    const s = fakeServer(), r = await ready(s, { onTelemetry: t => got.push(t) });
+    r.due(0); await flush(); s.pending[0].answer(200, { schema: 'mosca-actions/1', actions: [], telemetry: bad }); await flush();
+    assert.match(r.error.message, /Telemetria/, JSON.stringify(bad));
+  }
+  assert.equal(got.length, 1, 'invalid telemetry is never delivered');
+});

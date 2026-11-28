@@ -142,6 +142,7 @@ class AgentTests(unittest.TestCase):
         agent = self.agent()
         self.assertEqual(agent.kind, "connectome-reservoir")
         self.assertIn("leitor treinado", agent.label)
+        self.assertRegex(agent.label, r"\(FlyWire v783, 500 neurônios\)", "thousands separator only inside the number")
         self.assertNotIn("neural-model", agent.kind)
         self.assertTrue(agent.params["trainedReadoutOnly"])
         self.assertEqual(agent.observation_spec, {"lookaheadMs": 600, "pastMs": 200})
@@ -182,6 +183,94 @@ class AgentTests(unittest.TestCase):
         fake_core = mock.Mock(source_sha256="different", matrix=self.core)
         with mock.patch.object(train_brain, "load_core", return_value=fake_core), self.assertRaisesRegex(ValueError, "outro dataset"):
             train_brain.build_agent(self.model)
+
+
+@unittest.skipUnless(HAVE and shutil.which("node"), "numpy/scipy ou Node ausentes")
+class LiveBridgeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model, cls.core = trained_tiny_agent()
+
+    def agent(self):
+        return BrainAgent(self.model, Reservoir(self.core, gain=self.model.config.gain))
+
+    def test_shifted_observation_puts_notes_further_away_and_drops_those_not_yet_visible(self):
+        from src.agents.brain_agent import shifted
+        o = obs([("E1", 580), ("E2", 100), ("E3", -150)], time_ms=1000)
+        back = shifted(o, 30)
+        self.assertEqual(back["timeMs"], 970)
+        self.assertEqual([(n["channel"], n["inMs"]) for n in back["upcoming"]], [("E2", 130), ("E3", -120)])
+        self.assertEqual(o["timeMs"], 1000, "the original is untouched")
+
+    def test_skipped_ticks_are_replayed_so_the_network_keeps_its_own_time_step(self):
+        agent = self.agent()
+        steps = []
+        original = agent.reservoir.step
+        agent.reservoir.step = lambda *args, **kw: (steps.append(1), original(*args, **kw))[1]
+        agent.decide(obs([], time_ms=0));   self.assertEqual(len(steps), 1)
+        agent.decide(obs([], time_ms=10));  self.assertEqual(len(steps), 2, "consecutive ticks: one step each")
+        agent.decide(obs([], time_ms=60));  self.assertEqual(len(steps), 2 + 5, "10 -> 60 ms: four missed steps are replayed, then the current one")
+        self.assertEqual(agent.decide(obs([("E1", 0)], time_ms=60)), [], "the same time again is ignored")
+        self.assertEqual(len(steps), 7, "and does not step the network")
+        with self.assertRaisesRegex(ValueError, "voltou"):
+            agent.decide(obs([], time_ms=50))
+        self.assertEqual(len(steps), 7, "a backwards observation changes nothing")
+        agent.decide(obs([], time_ms=5000)); self.assertEqual(len(steps), 7 + 51, "a long gap is capped at 50 replayed steps")
+        agent.reset()
+        agent.decide(obs([], time_ms=300)); self.assertEqual(len(steps), 59, "after a reset there is nothing to catch up")
+
+    def test_seed_is_fixed_by_the_trained_model(self):
+        agent = self.agent()
+        agent.reset(seed=self.model.config.seed)
+        with self.assertRaisesRegex(ValueError, "fixa"):
+            agent.reset(seed=self.model.config.seed + 1)
+
+    def test_the_live_server_serves_the_brain_with_its_tick_telemetry_and_identical_decisions(self):
+        import http.client, json, threading
+        from src.agents.live_server import make_server
+        served, local = self.agent(), self.agent()
+        served.implementation = "python-numpy"
+        server = make_server("127.0.0.1", 0, served)
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=5)))
+        port = server.server_address[1]
+        def call(method, path, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request(method, path, body=json.dumps(body) if body is not None else None, headers={"Content-Type": "application/json"})
+            r = c.getresponse(); data = json.loads(r.read() or "null"); c.close(); return r.status, data
+        status, hello = call("GET", "/hello")
+        self.assertEqual((status, hello["kind"], hello["tickMs"], hello["implementation"]), (200, "connectome-reservoir", 10, "python-numpy"))
+        self.assertIn("leitor treinado", hello["label"]); self.assertTrue(hello["params"]["trainedReadoutOnly"])
+        self.assertEqual(call("POST", "/reset", {"seed": self.model.config.seed + 5})[0], 400)
+        self.assertEqual(call("POST", "/reset", {})[0], 200)
+        self.assertEqual(call("POST", "/decide", obs([], time_ms=100))[0], 200)
+        status, reply = call("POST", "/decide", obs([], time_ms=40))
+        self.assertEqual(status, 400); self.assertIn("voltou", reply["error"])
+        self.assertEqual(call("POST", "/reset", {})[0], 200)
+        local.reset()
+        for t in range(0, 600, 10):
+            observation = obs([("E2", 300 - t), ("E5", 500 - t)] if t < 300 else [], time_ms=t)
+            status, reply = call("POST", "/decide", observation)
+            expected = local.decide(observation)
+            self.assertEqual((status, reply["actions"]), (200, expected), f"tick {t}")
+            telemetry = reply["telemetry"]
+            self.assertEqual(len(telemetry["scores"]), 5); self.assertEqual(len(telemetry["activity"]), 5)
+            self.assertEqual(telemetry["scores"], local.last["scores"])
+            self.assertTrue(telemetry["meanAbs"] >= 0)
+
+    def test_the_reactive_baseline_has_no_telemetry_and_no_preferred_tick(self):
+        import http.client, json, threading
+        from src.agents.live_server import make_server
+        from src.agents.reactive import ReactiveAgent
+        server = make_server("127.0.0.1", 0, ReactiveAgent(seed=1))
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=5)))
+        c = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        c.request("GET", "/hello"); hello = json.loads(c.getresponse().read())
+        self.assertNotIn("tickMs", hello); self.assertEqual(hello["implementation"], "python-stdlib")
+        c.request("POST", "/decide", body=json.dumps(obs([("E1", 10)])), headers={"Content-Type": "application/json"})
+        self.assertNotIn("telemetry", json.loads(c.getresponse().read()))
+        c.close()
 
 
 if __name__ == "__main__":

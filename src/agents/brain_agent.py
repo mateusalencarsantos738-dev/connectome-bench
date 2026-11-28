@@ -57,6 +57,15 @@ def encode(observation: dict, centers: np.ndarray = CENTERS, sigma: float = SIGM
     return np.minimum(u, 1.0)
 
 
+MAX_CATCH_UP = 50  # at most 500 ms of missed steps are replayed
+
+
+def shifted(observation: dict, back_ms: float) -> dict:
+    """The observation as it was `back_ms` earlier: notes were that much further away (those not yet visible then drop out)."""
+    upcoming = [{**n, "inMs": n["inMs"] + back_ms} for n in observation["upcoming"] if n["inMs"] + back_ms <= observation["lookaheadMs"]]
+    return {**observation, "timeMs": observation["timeMs"] - back_ms, "upcoming": upcoming}
+
+
 def labels(observation: dict, window_ms: float) -> np.ndarray:
     """Teacher signal (training only): 1 for a channel whose note is within +-window_ms of its time."""
     y = np.zeros(len(CHANNELS), dtype=np.float32)
@@ -114,14 +123,18 @@ class BrainAgent:
         c = model.config
         self.params = {k: v for k, v in asdict(c).items() if k != "extra"} | {"neurons": int(reservoir.size), "readoutNeurons": int(len(model.readout_index)),
                                                                            "inputNeurons": int(model.input_groups.size), "trainedReadoutOnly": True}
-        self.label = f"rede com a fiação do cérebro da mosca (FlyWire v783, {reservoir.size:,} neurônios) + leitor treinado · semente {c.seed}".replace(",", ".")
+        neurons = f"{reservoir.size:,}".replace(",", ".")   # 127536 -> 127.536 (Brazilian thousands separator)
+        self.label = f"rede com a fiação do cérebro da mosca (FlyWire v783, {neurons} neurônios) + leitor treinado · semente {c.seed}"
         self.observation_spec = {"lookaheadMs": 600, "pastMs": 200}
+        self.preferred_tick_ms = c.tick_ms   # the network's time step: the live page asks for observations at this rhythm
         self._input_index = model.input_groups.reshape(-1)
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, seed: int | None = None) -> None:
+        if seed is not None and seed != self.model.config.seed:
+            raise ValueError("A semente deste agente é fixa no modelo treinado.")
         self.reservoir.reset()
-        self._last_press = -1e9
+        self._last_press, self._last_time = -1e9, None
         self.last = {"scores": [0.0] * 5, "activity": [0.0] * 5, "meanAbs": 0.0, "pressed": None}
 
     def features(self, observation: dict) -> np.ndarray:
@@ -131,15 +144,29 @@ class BrainAgent:
         state = self.reservoir.step(self._input_index, values)
         return state[self.model.readout_index]
 
+    def _catch_up(self, observation: dict) -> None:
+        """If ticks were skipped (a slow live link), run the network over the missed steps with the notes' earlier positions."""
+        c = self.model.config
+        missing = min(MAX_CATCH_UP, int(round((observation["timeMs"] - self._last_time) / c.tick_ms)) - 1)
+        for k in range(missing, 0, -1):
+            self.features(shifted(observation, k * c.tick_ms))
+
     def scores(self, features: np.ndarray) -> np.ndarray:
         z = (features - self.model.mean) / self.model.std
         return z @ self.model.weights + self.model.bias
 
     def decide(self, observation: dict) -> list[dict]:
         c = self.model.config
+        now = observation["timeMs"]
+        if self._last_time is not None:
+            if now < self._last_time:
+                raise ValueError("O tempo da observação voltou; reinicie o agente (reset) antes de começar outra partida.")
+            if now == self._last_time:
+                return []  # a repeated observation never advances the network
+            self._catch_up(observation)
+        self._last_time = now
         scores = self.scores(self.features(observation))
         best = int(np.argmax(scores))
-        now = observation["timeMs"]
         pressed = None
         if scores[best] > c.tau and now - self._last_press >= c.refractory_ms:
             pressed, self._last_press = CHANNELS[best], now
