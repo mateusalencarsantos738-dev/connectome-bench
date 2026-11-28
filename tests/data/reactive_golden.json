@@ -1,0 +1,907 @@
+{
+ "schema": "mosca-reactive-golden/1",
+ "tickMs": 10,
+ "sequences": {
+  "demo20": {
+   "durationMs": 4000,
+   "events": [
+    {
+     "eventId": "E4-1",
+     "channel": "E4",
+     "timestampMs": 120
+    },
+    {
+     "eventId": "E1-1",
+     "channel": "E1",
+     "timestampMs": 320
+    },
+    {
+     "eventId": "E5-1",
+     "channel": "E5",
+     "timestampMs": 480
+    },
+    {
+     "eventId": "E2-1",
+     "channel": "E2",
+     "timestampMs": 650
+    },
+    {
+     "eventId": "E3-1",
+     "channel": "E3",
+     "timestampMs": 980
+    },
+    {
+     "eventId": "E5-2",
+     "channel": "E5",
+     "timestampMs": 1120
+    },
+    {
+     "eventId": "E1-2",
+     "channel": "E1",
+     "timestampMs": 1260
+    },
+    {
+     "eventId": "E4-2",
+     "channel": "E4",
+     "timestampMs": 1500
+    },
+    {
+     "eventId": "E2-2",
+     "channel": "E2",
+     "timestampMs": 1720
+    },
+    {
+     "eventId": "E3-2",
+     "channel": "E3",
+     "timestampMs": 1880
+    },
+    {
+     "eventId": "E1-3",
+     "channel": "E1",
+     "timestampMs": 2050
+    },
+    {
+     "eventId": "E5-3",
+     "channel": "E5",
+     "timestampMs": 2220
+    },
+    {
+     "eventId": "E3-3",
+     "channel": "E3",
+     "timestampMs": 2480
+    },
+    {
+     "eventId": "E4-3",
+     "channel": "E4",
+     "timestampMs": 2700
+    },
+    {
+     "eventId": "E2-3",
+     "channel": "E2",
+     "timestampMs": 2860
+    },
+    {
+     "eventId": "E3-4",
+     "channel": "E3",
+     "timestampMs": 3180
+    },
+    {
+     "eventId": "E1-4",
+     "channel": "E1",
+     "timestampMs": 3380
+    },
+    {
+     "eventId": "E4-4",
+     "channel": "E4",
+     "timestampMs": 3520
+    },
+    {
+     "eventId": "E2-4",
+     "channel": "E2",
+     "timestampMs": 3650
+    },
+    {
+     "eventId": "E5-4",
+     "channel": "E5",
+     "timestampMs": 3800
+    }
+   ]
+  },
+  "demo23": {
+   "durationMs": 4000,
+   "events": [
+    {
+     "eventId": "E4-1",
+     "channel": "E4",
+     "timestampMs": 120
+    },
+    {
+     "eventId": "demo-hold-1",
+     "channel": "E1",
+     "timestampMs": 200,
+     "sustainMs": 2400
+    },
+    {
+     "eventId": "E1-1",
+     "channel": "E1",
+     "timestampMs": 320
+    },
+    {
+     "eventId": "E5-1",
+     "channel": "E5",
+     "timestampMs": 480
+    },
+    {
+     "eventId": "E2-1",
+     "channel": "E2",
+     "timestampMs": 650
+    },
+    {
+     "eventId": "E3-1",
+     "channel": "E3",
+     "timestampMs": 980
+    },
+    {
+     "eventId": "E5-2",
+     "channel": "E5",
+     "timestampMs": 1120
+    },
+    {
+     "eventId": "demo-hold-2",
+     "channel": "E4",
+     "timestampMs": 1200,
+     "sustainMs": 2000
+    },
+    {
+     "eventId": "E1-2",
+     "channel": "E1",
+     "timestampMs": 1260
+    },
+    {
+     "eventId": "E4-2",
+     "channel": "E4",
+     "timestampMs": 1500
+    },
+    {
+     "eventId": "E2-2",
+     "channel": "E2",
+     "timestampMs": 1720
+    },
+    {
+     "eventId": "E3-2",
+     "channel": "E3",
+     "timestampMs": 1880
+    },
+    {
+     "eventId": "E1-3",
+     "channel": "E1",
+     "timestampMs": 2050
+    },
+    {
+     "eventId": "E5-3",
+     "channel": "E5",
+     "timestampMs": 2220
+    },
+    {
+     "eventId": "E3-3",
+     "channel": "E3",
+     "timestampMs": 2480
+    },
+    {
+     "eventId": "demo-hold-3",
+     "channel": "E1",
+     "timestampMs": 2600,
+     "sustainMs": 1400
+    },
+    {
+     "eventId": "E4-3",
+     "channel": "E4",
+     "timestampMs": 2700
+    },
+    {
+     "eventId": "E2-3",
+     "channel": "E2",
+     "timestampMs": 2860
+    },
+    {
+     "eventId": "E3-4",
+     "channel": "E3",
+     "timestampMs": 3180
+    },
+    {
+     "eventId": "E1-4",
+     "channel": "E1",
+     "timestampMs": 3380
+    },
+    {
+     "eventId": "E4-4",
+     "channel": "E4",
+     "timestampMs": 3520
+    },
+    {
+     "eventId": "E2-4",
+     "channel": "E2",
+     "timestampMs": 3650
+    },
+    {
+     "eventId": "E5-4",
+     "channel": "E5",
+     "timestampMs": 3800
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "sequence": "demo20",
+   "options": {
+    "seed": 1
+   },
+   "params": {
+    "seed": 1,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E4",
+     "atMs": 166
+    },
+    {
+     "channel": "E1",
+     "atMs": 271
+    },
+    {
+     "channel": "E5",
+     "atMs": 528
+    },
+    {
+     "channel": "E2",
+     "atMs": 638
+    },
+    {
+     "channel": "E3",
+     "atMs": 917
+    },
+    {
+     "channel": "E5",
+     "atMs": 1197
+    },
+    {
+     "channel": "E1",
+     "atMs": 1260
+    },
+    {
+     "channel": "E4",
+     "atMs": 1534
+    },
+    {
+     "channel": "E2",
+     "atMs": 1661
+    },
+    {
+     "channel": "E3",
+     "atMs": 1940
+    },
+    {
+     "channel": "E1",
+     "atMs": 2025
+    },
+    {
+     "channel": "E5",
+     "atMs": 2208
+    },
+    {
+     "channel": "E3",
+     "atMs": 2513
+    },
+    {
+     "channel": "E4",
+     "atMs": 2749
+    },
+    {
+     "channel": "E2",
+     "atMs": 2890
+    },
+    {
+     "channel": "E3",
+     "atMs": 3209
+    },
+    {
+     "channel": "E1",
+     "atMs": 3429
+    },
+    {
+     "channel": "E4",
+     "atMs": 3554
+    },
+    {
+     "channel": "E2",
+     "atMs": 3661
+    },
+    {
+     "channel": "E5",
+     "atMs": 3823
+    }
+   ]
+  },
+  {
+   "sequence": "demo20",
+   "options": {
+    "seed": 2
+   },
+   "params": {
+    "seed": 2,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E4",
+     "atMs": 106
+    },
+    {
+     "channel": "E1",
+     "atMs": 344
+    },
+    {
+     "channel": "E5",
+     "atMs": 435
+    },
+    {
+     "channel": "E2",
+     "atMs": 658
+    },
+    {
+     "channel": "E5",
+     "atMs": 1139
+    },
+    {
+     "channel": "E1",
+     "atMs": 1277
+    },
+    {
+     "channel": "E4",
+     "atMs": 1566
+    },
+    {
+     "channel": "E2",
+     "atMs": 1791
+    },
+    {
+     "channel": "E3",
+     "atMs": 1926
+    },
+    {
+     "channel": "E1",
+     "atMs": 2021
+    },
+    {
+     "channel": "E3",
+     "atMs": 2466
+    },
+    {
+     "channel": "E4",
+     "atMs": 2755
+    },
+    {
+     "channel": "E2",
+     "atMs": 2821
+    },
+    {
+     "channel": "E3",
+     "atMs": 3210
+    },
+    {
+     "channel": "E1",
+     "atMs": 3365
+    },
+    {
+     "channel": "E4",
+     "atMs": 3592
+    },
+    {
+     "channel": "E2",
+     "atMs": 3640
+    },
+    {
+     "channel": "E5",
+     "atMs": 3849
+    }
+   ]
+  },
+  {
+   "sequence": "demo20",
+   "options": {
+    "seed": 7
+   },
+   "params": {
+    "seed": 7,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E1",
+     "atMs": 339
+    },
+    {
+     "channel": "E5",
+     "atMs": 443
+    },
+    {
+     "channel": "E2",
+     "atMs": 668
+    },
+    {
+     "channel": "E3",
+     "atMs": 995
+    },
+    {
+     "channel": "E5",
+     "atMs": 1175
+    },
+    {
+     "channel": "E1",
+     "atMs": 1307
+    },
+    {
+     "channel": "E5",
+     "atMs": 1548
+    },
+    {
+     "channel": "E2",
+     "atMs": 1736
+    },
+    {
+     "channel": "E3",
+     "atMs": 1919
+    },
+    {
+     "channel": "E1",
+     "atMs": 2108
+    },
+    {
+     "channel": "E3",
+     "atMs": 2280
+    },
+    {
+     "channel": "E3",
+     "atMs": 2563
+    },
+    {
+     "channel": "E4",
+     "atMs": 2775
+    },
+    {
+     "channel": "E2",
+     "atMs": 2790
+    },
+    {
+     "channel": "E3",
+     "atMs": 3234
+    },
+    {
+     "channel": "E1",
+     "atMs": 3451
+    },
+    {
+     "channel": "E4",
+     "atMs": 3550
+    },
+    {
+     "channel": "E2",
+     "atMs": 3629
+    },
+    {
+     "channel": "E5",
+     "atMs": 3866
+    }
+   ]
+  },
+  {
+   "sequence": "demo20",
+   "options": {
+    "seed": 42
+   },
+   "params": {
+    "seed": 42,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E4",
+     "atMs": 102
+    },
+    {
+     "channel": "E1",
+     "atMs": 345
+    },
+    {
+     "channel": "E5",
+     "atMs": 427
+    },
+    {
+     "channel": "E3",
+     "atMs": 1035
+    },
+    {
+     "channel": "E5",
+     "atMs": 1082
+    },
+    {
+     "channel": "E4",
+     "atMs": 1515
+    },
+    {
+     "channel": "E2",
+     "atMs": 1696
+    },
+    {
+     "channel": "E3",
+     "atMs": 1950
+    },
+    {
+     "channel": "E2",
+     "atMs": 2100
+    },
+    {
+     "channel": "E3",
+     "atMs": 2250
+    },
+    {
+     "channel": "E3",
+     "atMs": 2530
+    },
+    {
+     "channel": "E4",
+     "atMs": 2695
+    },
+    {
+     "channel": "E2",
+     "atMs": 2950
+    },
+    {
+     "channel": "E3",
+     "atMs": 3153
+    },
+    {
+     "channel": "E1",
+     "atMs": 3437
+    },
+    {
+     "channel": "E4",
+     "atMs": 3493
+    },
+    {
+     "channel": "E2",
+     "atMs": 3698
+    },
+    {
+     "channel": "E5",
+     "atMs": 3739
+    }
+   ]
+  },
+  {
+   "sequence": "demo23",
+   "options": {
+    "seed": 1
+   },
+   "params": {
+    "seed": 1,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E1",
+     "atMs": 162
+    },
+    {
+     "channel": "E4",
+     "atMs": 166
+    },
+    {
+     "channel": "E1",
+     "atMs": 368
+    },
+    {
+     "channel": "E5",
+     "atMs": 468
+    },
+    {
+     "channel": "E2",
+     "atMs": 587
+    },
+    {
+     "channel": "E3",
+     "atMs": 1057
+    },
+    {
+     "channel": "E5",
+     "atMs": 1120
+    },
+    {
+     "channel": "E1",
+     "atMs": 1201
+    },
+    {
+     "channel": "E4",
+     "atMs": 1234
+    },
+    {
+     "channel": "E4",
+     "atMs": 1560
+    },
+    {
+     "channel": "E2",
+     "atMs": 1695
+    },
+    {
+     "channel": "E3",
+     "atMs": 1868
+    },
+    {
+     "channel": "E1",
+     "atMs": 2083
+    },
+    {
+     "channel": "E5",
+     "atMs": 2269
+    },
+    {
+     "channel": "E3",
+     "atMs": 2510
+    },
+    {
+     "channel": "E1",
+     "atMs": 2629
+    },
+    {
+     "channel": "E4",
+     "atMs": 2749
+    },
+    {
+     "channel": "E2",
+     "atMs": 2894
+    },
+    {
+     "channel": "E3",
+     "atMs": 3191
+    },
+    {
+     "channel": "E1",
+     "atMs": 3403
+    },
+    {
+     "channel": "E4",
+     "atMs": 3499
+    },
+    {
+     "channel": "E2",
+     "atMs": 3714
+    },
+    {
+     "channel": "E5",
+     "atMs": 3811
+    }
+   ]
+  },
+  {
+   "sequence": "demo23",
+   "options": {
+    "seed": 123456789
+   },
+   "params": {
+    "seed": 123456789,
+    "lookaheadMs": 600,
+    "reactionMs": 130,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 45,
+    "wrongRate": 0.08,
+    "skipRate": 0.05,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E4",
+     "atMs": 144
+    },
+    {
+     "channel": "E1",
+     "atMs": 161
+    },
+    {
+     "channel": "E1",
+     "atMs": 267
+    },
+    {
+     "channel": "E5",
+     "atMs": 413
+    },
+    {
+     "channel": "E2",
+     "atMs": 681
+    },
+    {
+     "channel": "E3",
+     "atMs": 985
+    },
+    {
+     "channel": "E4",
+     "atMs": 1201
+    },
+    {
+     "channel": "E1",
+     "atMs": 1259
+    },
+    {
+     "channel": "E4",
+     "atMs": 1534
+    },
+    {
+     "channel": "E2",
+     "atMs": 1747
+    },
+    {
+     "channel": "E3",
+     "atMs": 1822
+    },
+    {
+     "channel": "E1",
+     "atMs": 2063
+    },
+    {
+     "channel": "E5",
+     "atMs": 2130
+    },
+    {
+     "channel": "E3",
+     "atMs": 2505
+    },
+    {
+     "channel": "E1",
+     "atMs": 2612
+    },
+    {
+     "channel": "E4",
+     "atMs": 2740
+    },
+    {
+     "channel": "E2",
+     "atMs": 2836
+    },
+    {
+     "channel": "E3",
+     "atMs": 3181
+    },
+    {
+     "channel": "E1",
+     "atMs": 3377
+    },
+    {
+     "channel": "E4",
+     "atMs": 3466
+    },
+    {
+     "channel": "E2",
+     "atMs": 3688
+    },
+    {
+     "channel": "E5",
+     "atMs": 3726
+    }
+   ]
+  },
+  {
+   "sequence": "demo20",
+   "options": {
+    "seed": 9,
+    "skipRate": 0.3,
+    "wrongRate": 0.3,
+    "timingJitterMs": 100,
+    "reactionMs": 200,
+    "lookaheadMs": 900
+   },
+   "params": {
+    "seed": 9,
+    "lookaheadMs": 900,
+    "reactionMs": 200,
+    "reactionJitterMs": 30,
+    "timingJitterMs": 100,
+    "wrongRate": 0.3,
+    "skipRate": 0.3,
+    "minReactionMs": 50
+   },
+   "actions": [
+    {
+     "channel": "E5",
+     "atMs": 725
+    },
+    {
+     "channel": "E3",
+     "atMs": 913
+    },
+    {
+     "channel": "E1",
+     "atMs": 1180
+    },
+    {
+     "channel": "E3",
+     "atMs": 1382
+    },
+    {
+     "channel": "E1",
+     "atMs": 1538
+    },
+    {
+     "channel": "E4",
+     "atMs": 1770
+    },
+    {
+     "channel": "E1",
+     "atMs": 1956
+    },
+    {
+     "channel": "E3",
+     "atMs": 2025
+    },
+    {
+     "channel": "E5",
+     "atMs": 2192
+    },
+    {
+     "channel": "E3",
+     "atMs": 2379
+    },
+    {
+     "channel": "E4",
+     "atMs": 2667
+    },
+    {
+     "channel": "E3",
+     "atMs": 2905
+    },
+    {
+     "channel": "E3",
+     "atMs": 3367
+    },
+    {
+     "channel": "E4",
+     "atMs": 3570
+    },
+    {
+     "channel": "E5",
+     "atMs": 3918
+    }
+   ]
+  }
+ ]
+}

@@ -99,3 +99,14 @@ test('a slow agent is visible in the measurement and the measurement never enter
   assert.equal(fast.metrics().maxDecisionMs, 0.5); assert.equal(slow.metrics().maxDecisionMs, 20); assert.ok(slow.metrics().meanDecisionMs > fast.metrics().meanDecisionMs);
   assert.equal(fast.metrics().decisions, 401);
 });
+
+test('the JavaScript reactive agent still matches the golden file the Python port is tested against', () => {
+  const golden = JSON.parse(readFileSync(join(__dirname, '..', '..', 'tests', 'data', 'reactive_golden.json'), 'utf8'));
+  assert.equal(golden.schema, 'mosca-reactive-golden/1');
+  const base = demoSequence(), sequences = { demo20: base, demo23: MusicTimeline.normalize([...base.events, ...window.SustainDemo], base.durationMs) };
+  for (const [index, item] of golden.cases.entries()) {
+    const agent = ActionSource.createReactive(item.options), runner = AgentContract.createRunner(agent, { sequence: sequences[item.sequence], now: () => 0 });
+    assert.deepEqual(plain(agent.params), item.params, `case ${index} params`);
+    assert.deepEqual(plain(runner.due(sequences[item.sequence].durationMs)), item.actions, `case ${index} actions (run: node ui/tests/golden/make-reactive-golden.cjs if the change is intended)`);
+  }
+});
