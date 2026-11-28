@@ -154,6 +154,39 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory ui   # a tela
   se ele falhar no meio, a partida é pausada com o motivo.
 - Isto é demonstração e protocolo, não atividade neural nem resultado científico.
 
+## Avaliação headless determinística
+
+DECISION (2026-11-28): para comparar agentes com rigor, a partida roda **sem navegador e sem relógio real**.
+`ui/headless/engine.cjs` (Node) reutiliza os mesmos módulos da tela (`MusicTimeline`, `PlayerSession`,
+`ActionSource`, `AgentContract`), então as regras têm uma fonte só. O relógio é simulado e **espera o
+agente a cada passo**: o resultado depende só da sequência e das decisões do agente, nunca da velocidade da
+máquina. Um agente lento joga exatamente como um rápido (coberto por teste); o custo dele aparece só no
+campo `compute`, medido à parte.
+
+```sh
+python3 -m src.agents.headless reactive --sequence demo20 --seeds 1-20   # JSON com média, desvio, mín e máx
+```
+
+```python
+from src.agents.headless import run_episode, run_batch, aggregate
+summary = run_episode(agent, "demo20")                  # um episódio -> mosca-run-summary/1
+summaries = run_batch(lambda seed: MeuAgente(seed), range(1, 21))
+aggregate(summaries)                                    # média / desvio amostral / mín / máx por métrica
+```
+
+- **Protocolo** (linhas JSON no stdin/stdout do motor; stdout só carrega protocolo): `start` → `ready` →
+  (`observation` ⇄ `actions`) a cada passo → `finished` → `summary_request` → `summary`. O agente Python
+  precisa de `kind`, `label`, `params`, `reset()` e `decide(observação) → ações`, o mesmo contrato da tela.
+- **Sequências:** `"demo20"`, `"demo23"` (com 3 notas sustentadas) ou um objeto `{durationMs, events}`.
+- **Medição:** `compute` mede só `agent.decide()` em Python (`time.perf_counter`), sem IPC nem motor. Memória
+  **não** é medida.
+- **Segurança e robustez:** o motor só lê stdin e escreve stdout, não abre arquivos nem rede; recusa tipos de
+  agente fora da lista (`neural-model` continua recusado), valida ações e sequências, e sai em silêncio se o
+  host desaparecer. O harness mata o motor no prazo (`timeout_s`), que é checado a cada decisão; um único
+  `decide()` que nunca retorna não pode ser interrompido por fora (roda na thread de quem chamou).
+- Os resultados batem com os da tela e dos testes em JavaScript (semente 1: 18 acertos, 2 errados, 1800
+  pontos; 23 notas: 20/2/1/1, 2000 pontos). É instrumento de medida, não resultado científico.
+
 Verificação automatizada desta etapa:
 
 ```sh
@@ -162,7 +195,7 @@ node ui/tests/app-integration.test.cjs
 node ui/tests/action-source.test.cjs
 node ui/tests/agent-contract.test.cjs
 node ui/tests/remote-runner.test.cjs
-python3 -m unittest discover -s tests   # inclui o agente Python e o servidor local
+python3 -m unittest discover -s tests   # inclui o agente Python, o servidor local e a avaliação headless (precisa de Node)
 node ui/tests/music-timeline.test.cjs
 node ui/tests/fly-animation.test.cjs
 node ui/tests/neural-visual.test.cjs
