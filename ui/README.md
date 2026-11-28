@@ -187,6 +187,38 @@ aggregate(summaries)                                    # média / desvio amostr
 - Os resultados batem com os da tela e dos testes em JavaScript (semente 1: 18 acertos, 2 errados, 1800
   pontos; 23 notas: 20/2/1/1, 2000 pontos). É instrumento de medida, não resultado científico.
 
+## Gerador de sequências e benchmark
+
+DECISION (2026-11-28): a demonstração tem uma única sequência (4 s, 20 notas), e quase qualquer agente a satura.
+`src/agents/sequences.py` gera sequências reproduzíveis com níveis de dificuldade, e
+`src/agents/benchmark.py` roda um agente sobre vários níveis, sementes de sequência e sementes de agente no
+motor headless.
+
+```sh
+python3 -m src.agents.benchmark reactive --presets easy,medium,hard,motif --sequence-seeds 1-5 --agent-seeds 1-5
+```
+
+```python
+from src.agents.sequences import generate_sequence
+sequence = generate_sequence("hard", seed=3)    # {"durationMs", "events", "meta"} -> run_episode(agent, sequence)
+```
+
+- **Níveis** (HYPOTHESIS, não calibrados contra nenhum modelo; 30 s cada): `easy` (3 canais, intervalos de 600 a
+  1000 ms, sem repetir canal em seguida), `medium` (5 canais, 300 a 600 ms), `hard` (5 canais, 140 a 300 ms, as
+  janelas de acerto se sobrepõem) e `motif` (um motivo de 6 notas repetido com ±15 ms de variação de tempo).
+  Também há notas sustentadas opcionais (`sustainRate`) e um dicionário de parâmetros no lugar do nome.
+- **Reprodutibilidade:** todo sorteio vem do mesmo `mulberry32` dos agentes, nunca do `random` do Python, então
+  (nível, semente) dá a mesma sequência em qualquer máquina e versão. `meta.sha256` identifica a sequência e
+  testes fixam o valor dos quatro níveis: uma mudança acidental do gerador falha os testes.
+- **Âncoras da escala:** `ceiling` (sem nenhum ruído: toca cada nota visível no instante exato) e `floor` (sempre
+  o canal errado), além da linha de base `reactive`. Um modelo só é informativo se ficar estritamente entre as
+  âncoras e diferente da linha de base. As métricas de tarefa são agregadas sobre sequências × sementes; o custo
+  (`compute`) não é misturado.
+- **Achado importante (INFERENCE, 25 episódios por nível):** variar só a sequência **não** cria dificuldade para
+  estes agentes. O `ceiling` acerta 100 % em todos os níveis e a linha de base fica em torno de 87 a 89 % em todos
+  (ver `docs/objetivo_primario.md`), porque os erros dela vêm dos próprios parâmetros, não da densidade.
+  A dificuldade tem de vir de restrições sobre o que o agente **observa**, ainda não implementadas.
+
 Verificação automatizada desta etapa:
 
 ```sh

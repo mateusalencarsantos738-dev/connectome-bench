@@ -144,7 +144,9 @@ def aggregate(summaries: list[dict]) -> dict:
     """Mean / sample standard deviation / min / max of the task metrics (compute is NOT mixed in)."""
     if not summaries:
         raise ValueError("Sem resumos para agregar.")
-    out: dict = {"n": len(summaries), "controller": summaries[0]["controller"]["kind"], "notesPlanned": summaries[0]["task"]["notesPlanned"]}
+    notes = [s["task"]["notesPlanned"] for s in summaries]  # sequences may differ in length when episodes are pooled
+    out: dict = {"n": len(summaries), "controller": summaries[0]["controller"]["kind"],
+                 "notesPlanned": {"mean": statistics.fmean(notes), "min": min(notes), "max": max(notes)}}
     for name in METRICS:
         values = [s["performance"][name] for s in summaries]
         out[name] = {"mean": statistics.fmean(values), "stdev": statistics.stdev(values) if len(values) > 1 else 0.0,

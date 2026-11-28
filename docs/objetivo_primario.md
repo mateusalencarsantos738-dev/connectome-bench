@@ -11,7 +11,7 @@
 ## Estado verificado (2026-11-27, sobre o commit `6218831` mais as alterações locais deste passo)
 
 - **FACT:** a tela tem a mosca animada, a sequência de notas em trilha horizontal, o painel neural demonstrativo, o placar e a avaliação (`PlayerSession`: HIT/WRONG/OUTSIDE/MISS, janela de ±150 ms). Teclado, script de teste e agente usam o mesmo caminho de avaliação.
-- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 96 passam; Python: 77.
+- **FACT:** `?controller=reactive-baseline&seed=N` liga um agente **não neural** que decide sozinho (reação, erro de tempo, canal errado, nota pulada, semente fixa); com ele a mão da mosca segue só as ações dele. Testes de interface: 96 passam; Python: 91.
 - **FACT** (2026-11-28, uma execução): com `python3 -m src.agents.live_server` no ar e `?controller=external`, a mosca jogou pelas decisões do processo Python (18 acertos, 2 errados, 0 perdidas, 20 notas), com ida e volta média de 11,6 ms no navegador (UNVERIFIED a estabilidade). A partida ao vivo não é reproduzível; o agente é a linha de base reativa, **não neural**.
 - **FACT:** com `?controller=scripted-perfect` o script toca todas as notas (23 de 23 no navegador); isso prova a ligação, não um agente.
 - **FACT** (`ui/README.md`, `ui/app.js`): **no modo teclado**, as patas da mosca seguem a coreografia das notas planejadas mesmo que ninguém acione nada; as ações avaliadas acrescentam reações. Ou seja, nesse modo ela "toca a partitura" por ilustração. Com um agente no comando (script ou reativo) a mão só segue as ações dele. A tela também ainda não mostra notas caindo até uma linha de acerto como no Guitar Hero.
@@ -19,7 +19,7 @@
 ## Etapas propostas (HYPOTHESIS de plano; cada uma só vale depois de testada)
 
 1. **Tela de jogo.** Pistas E1–E5 com notas descendo até a linha de acerto; a mosca toca em resposta à **ação decidida** (não à nota planejada); feedback de acerto/erro e placar na mesma tela. Critério: testes automatizados mais observação no navegador de que nota, ação e julgamento coincidem no tempo.
-2. **Agente com interface própria** (linha de base reativa e contrato formal de observação → ação implementados em 2026-11-27, `ui/agent-contract.js`; ponte ao vivo para um processo Python externo implementada em 2026-11-28 com a linha de base reativa portada; avaliação headless determinística implementada em 2026-11-28; falta o modelo em si e um gerador de sequências variadas). Observação (notas dentro de uma janela de antecipação) → ação (canal ou nada) em passos de tempo fixos. Primeiro controlador: uma linha de base **reativa e não neural**, com latência de reação e taxa de erro configuráveis e semente fixa, para a mosca jogar de forma imperfeita e visível. Rótulo próprio; nunca "neural".
+2. **Agente com interface própria** (linha de base reativa e contrato formal de observação → ação implementados em 2026-11-27, `ui/agent-contract.js`; ponte ao vivo para um processo Python externo implementada em 2026-11-28 com a linha de base reativa portada; avaliação headless determinística implementada em 2026-11-28; gerador de sequências implementado em 2026-11-28, mas sozinho não cria dificuldade, ver abaixo; falta restringir a observação e o modelo em si). Observação (notas dentro de uma janela de antecipação) → ação (canal ou nada) em passos de tempo fixos. Primeiro controlador: uma linha de base **reativa e não neural**, com latência de reação e taxa de erro configuráveis e semente fixa, para a mosca jogar de forma imperfeita e visível. Rótulo próprio; nunca "neural".
 3. **Registro e comparação.** Resumo por sessão (`mosca-run-summary/1`) com métricas de tarefa e de custo em campos separados. Feito: latência de decisão medida por execução (`mosca-compute/1`). Falta: memória e uma medição com resolução útil para modelos mais pesados.
 4. **Agente neural (ciência).** Modelo fundamentado em dados de conectoma controlando as ações, com contrato de observação e ação, os quatro controles com mesmo orçamento e hardware registrados. Só aqui aparece afirmação científica, e limitada à tarefa, ao modelo e ao hardware testados.
 
@@ -34,6 +34,23 @@
 | `demo23` (23 notas, 3 sustentadas) | 17,10 ± 3,26 | 4,30 | 1,60 | 72,8 ± 15,4 | 1000–2200 |
 
   dp = desvio amostral entre as 20 sementes. **Limites:** a taxa de erro desta linha de base vem em grande parte dos parâmetros que **eu escolhi** (`wrongRate`, `skipRate`, jitter), então a precisão dela é uma escala de referência, não uma descoberta; só existem duas sequências curtas (4 s); nada aqui mede o conectoma. É o número que um modelo futuro terá de ser comparado, nas mesmas sequências e sementes.
+
+## Gerador de sequências e benchmark (2026-11-28)
+
+- **FACT:** `src/agents/sequences.py` gera sequências reproduzíveis (`easy`, `medium`, `hard`, `motif`; 30 s) e `src/agents/benchmark.py` roda um agente sobre elas no motor headless. Os níveis são uma HYPOTHESIS de dificuldade, não calibrados.
+- **RESULT** (execução determinística; sequências 1 a 5 × sementes de agente 1 a 5 = 25 episódios por linha; passo 10 ms; janela de acerto ± 150 ms; agentes = a linha de base reativa não neural com parâmetros diferentes):
+
+| agente | nível | notas | precisão % (média ± dp) | acertos | errados+fora | perdidas |
+|---|---|---|---|---|---|---|
+| ceiling | easy / medium / hard / motif | 35 / 63 / 129 / 73 | 100 ± 0 em todos | 35,6 / 63,2 / 128,6 / 73,0 | 0 | 0 |
+| reactive | easy | 35 a 36 | 89,3 ± 4,9 | 31,8 | 1,4 | 2,4 |
+| reactive | medium | 62 a 65 | 88,5 ± 5,4 | 56,0 | 3,5 | 3,7 |
+| reactive | hard | 125 a 133 | 86,8 ± 3,9 | 112,0 | 10,4 | 6,6 |
+| reactive | motif | 68 a 77 | 89,4 ± 5,1 | 65,2 | 4,0 | 3,8 |
+| floor | todos | — | 0,0 a 0,2 | ≈ 0 | quase todas | ≈ 0 |
+
+- **INFERENCE:** só aumentar a densidade ou repetir motivos **não** separa os agentes. O `ceiling` satura todos os níveis e a precisão da linha de base não cai de forma distinguível do ruído entre `easy` e `hard` (89,3 ± 4,9 contra 86,8 ± 3,9, com 25 episódios cada). Isso é esperado: o agente enxerga a janela de notas e o erro dele vem dos próprios parâmetros (`wrongRate`, `skipRate`, jitter), por nota. **Consequência:** com estas sequências, qualquer modelo razoável empata no teto e o benchmark não responde à pergunta do projeto.
+- **HYPOTHESIS (próximo passo, não implementado):** criar dificuldade restringindo a **observação**, por exemplo (a) ruído por passo na observação (canal trocado com probabilidade q, `inMs` com erro), de modo que só um agente que integra várias observações da mesma nota ao longo do tempo consiga se aproximar do teto; (b) janela de antecipação curta; (c) notas que somem. A opção (a) testa justamente integração temporal e memória, a capacidade que a hipótese do reservatório afirma ter. Cada opção precisa de semente própria no motor, para continuar determinística.
 
 ## Limites que continuam valendo
 
