@@ -81,7 +81,7 @@ test('summary: task result is deterministic and labelled; compute is a separate 
   const noCompute = ActionSource.summarize({ kind: 'scripted-test', label: 'script de teste', sequence: a.sequence, snapshot: a.snapshot });
   assert.equal(JSON.stringify(noCompute), JSON.stringify(ActionSource.summarize({ kind: 'scripted-test', label: 'script de teste', sequence: b.sequence, snapshot: b.snapshot })));
   assert.equal(noCompute.schema, 'mosca-run-summary/1');
-  assert.deepEqual(plain(noCompute.controller), { kind: 'scripted-test', label: 'script de teste', params: null });
+  assert.deepEqual(plain(noCompute.controller), { kind: 'scripted-test', label: 'script de teste', params: null, transport: 'in-page', implementation: 'javascript' });
   assert.match(noCompute.disclaimer, /Não são atividade neural/);
   assert.equal(noCompute.compute, null); assert.match(noCompute.computeNote, /não foram medidos/);
   assert.equal(noCompute.task.notesPlanned, 23); assert.equal(noCompute.performance.hits, 23); assert.equal(noCompute.performance.score, 2300);

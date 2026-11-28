@@ -116,6 +116,44 @@ antes de ser aceito. Rótulos fora da lista são recusados.
   memória e custo computacional **não foram medidos** nesta etapa.
 - Isto é métrica da tarefa demonstrativa, não atividade neural nem resultado científico.
 
+## Demo ao vivo com agente externo (Python)
+
+DECISION (2026-11-28): para a demonstração ao vivo, um processo Python separado decide e a mosca na
+tela toca pelas decisões dele. O jogo continua sendo uma fonte única das regras (relógio, avaliação,
+placar); o Python só vê a observação e devolve ações.
+
+```sh
+python3 -m src.agents.live_server --port 8790 --seed 1      # agente externo (só biblioteca padrão)
+python3 -m http.server 8000 --bind 127.0.0.1 --directory ui   # a tela
+# abra http://127.0.0.1:8000/index.html?controller=external   (ou escolha "Agente externo" no seletor)
+```
+
+- **O que roda hoje no Python:** a mesma linha de base reativa do JavaScript (**não neural**), portada
+  para provar o protocolo. Um teste dourado (`tests/test_agents_reactive.py`, com
+  `tests/data/reactive_golden.json` gerado por `ui/tests/golden/make-reactive-golden.cjs`) exige que a
+  versão Python reproduza **exatamente** as ações da versão JavaScript em 7 casos (sementes e
+  parâmetros diferentes). Um modelo neural futuro entraria no lugar dela com o mesmo protocolo.
+- **Protocolo** (JSON sobre HTTP, só loopback): `GET /hello` (`mosca-agent/1`: tipo, rótulo, parâmetros,
+  janela de observação), `POST /reset` (início de cada partida, semente opcional) e `POST /decide`
+  (corpo `mosca-observation/1`, resposta `mosca-actions/1` com `{ channel, atMs }`).
+- **Tempo real de verdade:** no máximo **uma** decisão em voo; os passos que passam enquanto o agente
+  pensa são **pulados e contados** (`skippedTicks`); uma ação que chega depois do próprio instante é
+  executada "agora" e contada (`lateActions`). Por isso a partida ao vivo **não é reproduzível**: ela
+  é demonstração, e o resumo marca `transport: "http-local"` e `implementation`. Para comparações
+  rigorosas será preciso a avaliação headless (relógio que espera o agente), ainda não implementada.
+- **Medição:** `compute` é o tempo de ida e volta (inclui o `decide()` do Python), em campo separado
+  do desempenho. Medido aqui: **41 ms de mediana** num primeiro servidor (efeito de Nagle + ACK
+  atrasado, por enviar cabeçalho e corpo em pacotes separados), **0,30 ms** no servidor corrigido
+  (cliente Python em loopback) e, no navegador, **média 11,6 ms, p95 27 ms, máx 42 ms, 16 passos
+  pulados de ≈200 e 0 ações atrasadas** numa partida (valores de uma execução, com o painel
+  possivelmente em segundo plano; a estabilidade é UNVERIFIED). Memória não é medida.
+- **Segurança:** o servidor escuta só em `127.0.0.1`, recusa `Host` e origens que não sejam locais,
+  limita o corpo a 64 KB, valida a observação e nunca grava arquivos. O navegador só aceita
+  endereços `http` locais, confere o esquema e o tipo do agente (`neural-model` continua recusado) e
+  valida cada ação recebida. Sem o agente no ar, a tela mostra como iniciá-lo e não deixa começar;
+  se ele falhar no meio, a partida é pausada com o motivo.
+- Isto é demonstração e protocolo, não atividade neural nem resultado científico.
+
 Verificação automatizada desta etapa:
 
 ```sh
@@ -123,6 +161,8 @@ node ui/tests/player-session.test.cjs
 node ui/tests/app-integration.test.cjs
 node ui/tests/action-source.test.cjs
 node ui/tests/agent-contract.test.cjs
+node ui/tests/remote-runner.test.cjs
+python3 -m unittest discover -s tests   # inclui o agente Python e o servidor local
 node ui/tests/music-timeline.test.cjs
 node ui/tests/fly-animation.test.cjs
 node ui/tests/neural-visual.test.cjs

@@ -1153,3 +1153,4 @@ input[type=checkbox] {
 #music-track [data-note-state] { transition: none; }
 .controller-row select,.controller-row input { background:var(--panel); color:var(--text); border:1px solid var(--line); font:inherit; padding:2px 6px; }
 .controller-row input { width:64px; }
+.controller-row #controller-url { width:170px; }

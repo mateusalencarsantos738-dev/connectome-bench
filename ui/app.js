@@ -5,7 +5,8 @@
   const start = $("#sequence-start"), pause = $("#sequence-pause"), reset = $("#sequence-reset");
   const agentView = $("#fly-agent-view"), stateSelect = $("#fly-state"), pauseButton = $("#fly-pause");
   let animation = null, observer = null, loadedSvg = null, timeline = null, sequenceMode = false;
-  let sequence, selectedId, neural, player, agent = null;
+  let sequence, selectedId, neural, player, agent = null, agentFailed = false;
+  const DEFAULT_AGENT_URL = "http://127.0.0.1:8790";
   let source = { kind: window.ActionSource.KINDS.HUMAN, label: "teclado (humano)" };
   const sustainToggle = $("#sustain-demo");
   sustainToggle.checked = new URLSearchParams(window.location.search).get("sustain") === "1";
@@ -32,27 +33,48 @@
     } else if (requested === "reactive-baseline") {
       const seed = query.get("seed") === null ? window.ActionSource.REACTIVE_DEFAULTS.seed : Number(query.get("seed"));
       chosen = window.ActionSource.createReactive({ seed });
+    } else if (requested === "external") {
+      // Live bridge: a separate local process (src/agents/live_server.py) decides; latency is real and the run is not reproducible.
+      const seedText = query.get("seed");
+      agent = window.AgentContract.createRemoteRunner(query.get("agent_url") || DEFAULT_AGENT_URL, {
+        sequence, allowedKinds: [window.ActionSource.KINDS.REACTIVE], ...(seedText === null ? {} : { seed: Number(seedText) }) });
+      source = agent;
     } else if (requested) throw new Error(`Controlador desconhecido: ${requested}`);
     if (chosen) { agent = window.AgentContract.createRunner(chosen, { sequence }); source = agent; }
   }
   catch (error) { reportError(error.message); return; }
   // One summary per run; a test script or baseline agent is never presented as a neural model.
-  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params, compute: agent ? agent.metrics() : null, sequence, snapshot: player.snapshot() }) });
-  $("#controller-label").textContent = agent
-    ? `Controlador: ${source.label} (não é modelo neural; teclado desativado; a mosca toca só quando o agente age).`
-    : "Controlador: teclado (humano).";
-  const controllerSelect = $("#controller-select"), controllerSeed = $("#controller-seed");
-  controllerSelect.value = new URLSearchParams(window.location.search).get("controller") || "keyboard";
-  controllerSeed.value = new URLSearchParams(window.location.search).get("seed") || String(window.ActionSource.REACTIVE_DEFAULTS.seed);
+  window.MoscaSession = Object.freeze({ summary: () => window.ActionSource.summarize({ kind: source.kind, label: source.label, params: source.params,
+    transport: agent?.transport ?? "in-page", implementation: agent?.implementation ?? "javascript",
+    compute: agent ? agent.metrics() : null, sequence, snapshot: player.snapshot() }) });
+  function controllerText() {
+    if (!agent) return "Controlador: teclado (humano).";
+    const live = agent.transport === "http-local";
+    const nature = source.kind === window.ActionSource.KINDS.REACTIVE ? "linha de base, não é modelo neural" : "controlador de teste, não é modelo neural";
+    return `Controlador: ${source.label} (${nature}; teclado desativado; a mosca toca só quando o agente age${live ? "; ao vivo: a latência real afeta o jogo e a partida não é reproduzível" : ""}).`;
+  }
+  $("#controller-label").textContent = agent && agent.ready ? "Controlador: agente externo (conectando…)." : controllerText();
+  const controllerSelect = $("#controller-select"), controllerSeed = $("#controller-seed"), controllerUrl = $("#controller-url");
+  const queryNow = new URLSearchParams(window.location.search);
+  controllerSelect.value = queryNow.get("controller") || "keyboard";
+  controllerSeed.value = queryNow.get("seed") || String(window.ActionSource.REACTIVE_DEFAULTS.seed);
+  controllerUrl.value = queryNow.get("agent_url") || DEFAULT_AGENT_URL;
   function applyController() {
     const url = new URL(window.location.href);
-    url.searchParams.delete("controller"); url.searchParams.delete("seed");
+    for (const key of ["controller", "seed", "agent_url"]) url.searchParams.delete(key);
     if (controllerSelect.value !== "keyboard") url.searchParams.set("controller", controllerSelect.value);
-    if (controllerSelect.value === "reactive-baseline") url.searchParams.set("seed", controllerSeed.value);
+    if (controllerSelect.value === "reactive-baseline" || controllerSelect.value === "external") url.searchParams.set("seed", controllerSeed.value);
+    if (controllerSelect.value === "external" && controllerUrl.value !== DEFAULT_AGENT_URL) url.searchParams.set("agent_url", controllerUrl.value);
     window.location.href = url.href;
   }
   controllerSelect.addEventListener("change", applyController);
-  controllerSeed.addEventListener("change", () => { if (controllerSelect.value === "reactive-baseline") applyController(); });
+  controllerSeed.addEventListener("change", () => { if (["reactive-baseline", "external"].includes(controllerSelect.value)) applyController(); });
+  controllerUrl.addEventListener("change", () => { if (controllerSelect.value === "external") applyController(); });
+  if (agent && agent.ready) {
+    // The run cannot start until the external agent answered the handshake.
+    agent.ready.then(() => { $("#controller-label").textContent = controllerText(); updateControls(timeline.snapshot()); },
+      error => reportError(`Agente externo indisponível: ${error.message} Inicie com: python3 -m src.agents.live_server`));
+  }
   $("#music-track").innerHTML = views.musicTrack(data, sequence);
   const updateTrack = views.trackProgress($("#music-track"), sequence);
   $("#connectome-view").innerHTML = views.connectomeView(data);
@@ -153,6 +175,12 @@
     $("#fly-motion-note").textContent = info.reducedMotion ? "Movimento reduzido: poses fixas por evento · sem áudio." : "Movimentos demonstrativos · sem áudio ou atividade neural validada.";
   }
   function updateTime(info) {
+    if (agent?.error && !agentFailed) {
+      agentFailed = true;
+      Promise.resolve().then(() => timeline.pause()); // never pause from inside the timeline's own frame callback
+      $("#transport-note").textContent = `Agente externo falhou: ${agent.error.message} A partida foi pausada.`;
+      $("#player-feedback").textContent = "O agente externo parou de responder.";
+    }
     // Agent actions are judged at their own timestamps, before the frame-time advance.
     if (agent) for (const action of agent.due(info.positionMs)) submit(action.channel, action.atMs);
     publish(player.advance(info.positionMs), info.positionMs);
@@ -169,12 +197,12 @@
     neural.update(info);
     $("#neural-frame-state").textContent = info.status === "ended" ? "QUADRO FINAL CONGELADO" : "VISTA DORSAL";
     const busy = ["running", "paused"].includes(info.status);
-    start.disabled = !animation || busy || info.status === "empty" || info.status === "error";
+    start.disabled = !animation || busy || info.status === "empty" || info.status === "error" || Boolean(agent?.ready && !agent.isReady);
     sustainToggle.disabled = busy;
     pause.disabled = !busy; reset.disabled = !animation;
     pause.textContent = info.status === "paused" ? "Retomar" : "Pausar";
     stateSelect.disabled = !animation || busy;
-    toleranceInput.disabled = busy; controllerSelect.disabled = busy; controllerSeed.disabled = busy;
+    toleranceInput.disabled = busy; controllerSelect.disabled = busy; controllerSeed.disabled = busy; controllerUrl.disabled = busy;
     keyInputs.forEach(input => { input.disabled = busy; });
     document.querySelectorAll("[data-select-channel]").forEach(button => { button.disabled = busy; });
     if (sequenceMode) {
@@ -187,7 +215,7 @@
       pauseButton.title = pauseButton.getAttribute("aria-label");
     }
   }
-  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); agent?.reset(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
+  timeline.on("RESET", () => { sequenceMode = true; heldKeys.clear(); agentFailed = false; agent?.reset(); player.reset(); neural.reset(); animation?.resetTimeline(); selectChannel(null); updateScore(); $('#player-feedback').textContent = 'Aguardando entrada do jogador.'; });
   // The score and neural response use evaluated actions; scheduled notes
   // still choreograph the fly's illustrative hands and sustained frets,
   // and mark planned sustain rings without triggering neural pulses.

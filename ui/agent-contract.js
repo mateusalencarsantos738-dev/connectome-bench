@@ -25,14 +25,109 @@ window.AgentContract = (() => {
 
   // Wall-clock cost of decide() only (not rendering). It depends on hardware and browser load, so it is a
   // measurement of this run, never a property of the agent. Memory is not measured.
-  function summarizeSamples(samples) {
+  function summarizeSamples(samples, { scope = 'Somente a chamada decide(); sem renderização. Depende de hardware e carga do navegador.', extra = {} } = {}) {
     const sorted = [...samples].sort((a, b) => a - b), total = samples.reduce((sum, value) => sum + value, 0);
     const pick = fraction => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(fraction * sorted.length) - 1))];
     return Object.freeze({ schema: COMPUTE_SCHEMA, clock: 'performance.now', decisions: samples.length,
       meanDecisionMs: samples.length ? total / samples.length : null, p95DecisionMs: samples.length ? pick(0.95) : null,
       maxDecisionMs: samples.length ? sorted[sorted.length - 1] : null, totalDecisionMs: total,
-      scope: 'Somente a chamada decide(); sem renderização. Depende de hardware e carga do navegador.',
-      memory: null, memoryNote: 'Memória não medida.' });
+      scope, memory: null, memoryNote: 'Memória não medida.', ...extra });
+  }
+
+  // Live bridge: the agent is an external process reached over local HTTP. Unlike the in-page runner the decision
+  // is asynchronous, so real latency matters: at most one request is in flight (ticks that elapse meanwhile are
+  // skipped and counted), and an action that arrives after its time is executed "now" (counted as late). The run
+  // is therefore NOT reproducible; it is a live demonstration, and the measured round trip is part of what happens.
+  const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+  const AGENT_SCHEMA = 'mosca-agent/1', ACTIONS_SCHEMA = 'mosca-actions/1';
+  function createRemoteRunner(baseUrl, { sequence, allowedKinds, seed, tickMs = 20, timeoutMs = 2000, fetch: fetchImpl, now = () => performance.now() } = {}) {
+    const url = new URL(baseUrl);
+    if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname)) throw new Error('Somente endereços http locais (127.0.0.1 ou localhost) são aceitos.');
+    if (!Array.isArray(sequence?.events) || !Number.isFinite(sequence?.durationMs)) throw new Error('Sequência inválida.');
+    if (!Array.isArray(allowedKinds) || !allowedKinds.length) throw new Error('allowedKinds ausente.');
+    if (!Number.isInteger(tickMs) || tickMs < 5 || tickMs > 200) throw new Error('tickMs inválido.');
+    const send = fetchImpl || ((...args) => window.fetch(...args));
+    const origin = url.origin;
+    let info = null, spec = { ...DEFAULT_SPEC }, error = null, generation = 0, readyFlag = false, resetting = false;
+    let queue, cursor, samples, inFlight, lastSentTick, lastPosition, skipped, late;
+    async function call(method, path, body) {
+      const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await send(origin + path, { method, signal: controller.signal, cache: 'no-store',
+          ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+        if (!response.ok) throw new Error(`O agente externo respondeu HTTP ${response.status}.`);
+        return await response.json();
+      } catch (cause) {
+        throw new Error(cause?.name === 'AbortError' ? 'O agente externo não respondeu a tempo.' : (cause?.message || 'Falha ao falar com o agente externo.'));
+      } finally { clearTimeout(timer); }
+    }
+    function state() { queue = []; cursor = 0; samples = []; inFlight = false; lastSentTick = -tickMs; lastPosition = 0; skipped = 0; late = 0; }
+    async function handshake() {
+      const hello = await call('GET', '/hello');
+      if (hello?.schema !== AGENT_SCHEMA) throw new Error('O endereço não é um agente Mosca (esquema inesperado).');
+      if (!allowedKinds.includes(hello.kind)) throw new Error(`Tipo de agente não permitido: ${String(hello.kind)}`);
+      if (typeof hello.label !== 'string' || !hello.label || hello.label.length > 200) throw new Error('Rótulo do agente inválido.');
+      const o = hello.observation;
+      if (!o || !Number.isFinite(o.lookaheadMs) || o.lookaheadMs < 100 || o.lookaheadMs > 3000 || !Number.isFinite(o.pastMs) || o.pastMs < 0 || o.pastMs > 1000) throw new Error('Janela de observação inválida.');
+      if (hello.params !== null && (typeof hello.params !== 'object' || Array.isArray(hello.params))) throw new Error('Parâmetros do agente inválidos.');
+      info = { kind: hello.kind, label: hello.label, params: hello.params, implementation: String(hello.implementation || 'desconhecida') };
+      spec = { lookaheadMs: o.lookaheadMs, pastMs: o.pastMs };
+      await resetRemote();
+      readyFlag = true;
+      return info;
+    }
+    async function resetRemote() {
+      const reply = await call('POST', '/reset', seed === undefined ? {} : { seed });
+      if (reply?.ok !== true) throw new Error('O agente externo recusou o reinício.');
+      if (typeof reply.label === 'string' && reply.label) info = { ...info, label: reply.label, params: reply.params ?? info.params };
+    }
+    function arrive(actions, tick) {
+      if (!Array.isArray(actions)) throw new Error('O agente externo devolveu ações inválidas.');
+      for (const action of actions) {
+        if (!action || !CHANNEL.test(action.channel) || !Number.isFinite(action.atMs) || action.atMs < tick || action.atMs > sequence.durationMs) throw new Error('Ação inválida vinda do agente externo.');
+        let at = action.atMs;
+        if (at < lastPosition) { late++; at = lastPosition; }
+        let i = queue.length;
+        while (i > cursor && queue[i - 1].atMs > at) i--;
+        queue.splice(i, 0, Object.freeze({ channel: action.channel, atMs: at }));
+      }
+    }
+    function dispatch(tick) {
+      const observation = buildObservation(sequence, tick, { lookaheadMs: spec.lookaheadMs, pastMs: spec.pastMs, tickMs });
+      skipped += Math.max(0, (tick - lastSentTick) / tickMs - 1);
+      lastSentTick = tick; inFlight = true;
+      const mine = generation, started = now();
+      call('POST', '/decide', observation).then(reply => {
+        if (mine !== generation) return; // answer to a previous run
+        samples.push(now() - started);
+        if (reply?.schema !== ACTIONS_SCHEMA) throw new Error('Resposta do agente externo com esquema inesperado.');
+        arrive(reply.actions, tick); inFlight = false;
+      }).catch(cause => { if (mine === generation) { error = cause; inFlight = false; } });
+    }
+    function due(positionMs) {
+      if (!Number.isFinite(positionMs)) throw new Error('Posição inválida.');
+      lastPosition = positionMs;
+      const tick = Math.floor(positionMs / tickMs) * tickMs;
+      if (!error && readyFlag && !resetting && !inFlight && tick > lastSentTick) dispatch(tick);
+      const out = [];
+      while (cursor < queue.length && queue[cursor].atMs <= positionMs) out.push(queue[cursor++]);
+      return out;
+    }
+    function reset() {
+      generation++; error = null; state();
+      if (!readyFlag) return;
+      // No decision is sent until the external agent confirmed the restart (separate connections can race).
+      const mine = generation; resetting = true;
+      resetRemote().catch(cause => { if (mine === generation) error = cause; }).finally(() => { if (mine === generation) resetting = false; });
+    }
+    state();
+    const ready = handshake().catch(cause => { error = cause; throw cause; });
+    ready.catch(() => {}); // the caller handles it; avoids an unhandled rejection
+    return Object.freeze({ get kind() { return info?.kind ?? null; }, get label() { return info?.label ?? 'agente externo (conectando…)'; },
+      get params() { return info?.params ?? null; }, transport: 'http-local', ready, get isReady() { return readyFlag && !error; }, get error() { return error; },
+      get implementation() { return info?.implementation ?? null; }, due, reset,
+      metrics: () => summarizeSamples(samples, { scope: 'Ida e volta HTTP local até o processo externo (inclui o decide() dele); tempo de parede, depende de hardware e carga. Partida ao vivo, não reproduzível.',
+        extra: { transport: 'http-local', tickMs, skippedTicks: skipped, lateActions: late } }) });
   }
 
   // Runs an agent on fixed ticks. Same delivery contract as before: each action once, in order, when its own time is reached.
@@ -71,5 +166,5 @@ window.AgentContract = (() => {
     return Object.freeze({ kind: agent.kind, label: agent.label, params: agent.params ?? null, due, reset, metrics: () => summarizeSamples(samples) });
   }
 
-  return Object.freeze({ OBSERVATION_SCHEMA, COMPUTE_SCHEMA, DEFAULT_SPEC, buildObservation, createRunner });
+  return Object.freeze({ OBSERVATION_SCHEMA, COMPUTE_SCHEMA, DEFAULT_SPEC, buildObservation, createRunner, createRemoteRunner });
 })();

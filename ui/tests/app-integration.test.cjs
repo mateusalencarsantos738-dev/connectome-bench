@@ -113,7 +113,7 @@ test('planned sustained note lights sustain ring without changing score or neura
   assert.equal(connectome.get('sustain-E4').attrs.opacity, '0');
 });
 
-function bootScripted(search) {
+function bootScripted(search, { fetch } = {}) {
   let now = 0, frameId = 0; const frames = new Map(), elements = new Map(), documentListeners = new Map(), neuralEvents = [];
   const element = () => ({ textContent: '', innerHTML: '', disabled: false, value: '', dataset: {},
     listeners: new Map(), addEventListener(type, fn) { this.listeners.set(type, fn); },
@@ -132,10 +132,10 @@ function bootScripted(search) {
   const neural = { receiveEvaluated(event) { neuralEvents.push(event); }, hold() {}, release() {}, update() {}, reset() {}, setReducedMotion() {}, destroy() {} };
   const window = { location: { search, href: `http://127.0.0.1/${search}` }, matchMedia: () => media,
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; }, cancelAnimationFrame(id) { frames.delete(id); },
-    addEventListener() {}, FlyAnimation: { create: () => fly }, NeuralVisual: { create: () => neural },
+    fetch, addEventListener() {}, FlyAnimation: { create: () => fly }, NeuralVisual: { create: () => neural },
     SimulationViews: { musicTrack: () => '', trackProgress: () => () => {}, connectomeView: () => '', activityGraph: () => '', actionChannels: () => '' } };
   const context = { window, document, performance: { now: () => now }, URL, URLSearchParams,
-    IntersectionObserver: class { observe() {} disconnect() {} } };
+    IntersectionObserver: class { observe() {} disconnect() {} }, AbortController, setTimeout, clearTimeout };
   for (const file of ['mock-data.js', 'music-timeline.js', 'player-session.js', 'action-source.js', 'agent-contract.js', 'app.js']) {
     runInNewContext(readFileSync(join(__dirname, '..', file), 'utf8'), context);
   }
@@ -181,7 +181,7 @@ test('without a controller parameter the human keyboard drives the run and the s
 test('reactive agent drives the fly through its own actions only, ignores the keyboard, is reproducible and labelled non-neural', () => {
   const play = () => {
     const app = bootScripted('?controller=reactive-baseline&seed=1');
-    assert.match(app.get('#controller-label').textContent, /agente reativo \(linha de base\) · semente 1 \(não é modelo neural; teclado desativado/);
+    assert.match(app.get('#controller-label').textContent, /agente reativo \(linha de base\) · semente 1 \(linha de base, não é modelo neural; teclado desativado/);
     assert.equal(app.get('#controller-select').value, 'reactive-baseline'); assert.equal(app.get('#controller-seed').value, '1');
     app.start(); app.stepTo(200); app.press('a'); app.press('j');
     for (let t = 360; t <= 4000; t += 160) app.stepTo(t);
@@ -205,4 +205,57 @@ test('keyboard mode still lets planned notes move the fly; a bad agent seed is r
   assert.equal(keyboard.flyPlanned.length, 1);
   const bad = bootScripted('?controller=reactive-baseline&seed=abc');
   assert.match(bad.get('#transport-note').textContent, /Semente inválida/); assert.equal(bad.window.MoscaSession, undefined);
+});
+
+// ---- live bridge (external agent over local HTTP), with a fake server answering immediately ----
+const flushAsync = () => new Promise(resolve => setImmediate(resolve));
+const fakeAgentWindow = {}; runInNewContext(readFileSync(join(__dirname, '..', 'action-source.js'), 'utf8'), { window: fakeAgentWindow });
+function liveFetch({ fail } = {}) {
+  const agent = fakeAgentWindow.ActionSource.createReactive({ seed: 1 }), calls = [];
+  const reply = (status, json) => ({ ok: status < 400, status, json: async () => json });
+  const fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname, body = init.body ? JSON.parse(init.body) : undefined; calls.push(path);
+    if (fail === 'down') throw new TypeError('Failed to fetch');
+    if (path === '/hello') return reply(200, { schema: 'mosca-agent/1', kind: agent.kind, label: agent.label, params: agent.params, observation: agent.observation, implementation: 'fake-python' });
+    if (path === '/reset') { agent.reset(); return reply(200, { ok: true, label: agent.label, params: agent.params }); }
+    if (fail === 'decide-500') return reply(500, { error: 'boom' });
+    return reply(200, { schema: 'mosca-actions/1', actions: agent.decide(body).map(a => ({ channel: a.channel, atMs: a.atMs })) });
+  };
+  return { fetch, calls };
+}
+
+test('live external agent: start waits for the handshake, the fly follows its actions, the summary says it was live and measured', async () => {
+  const server = liveFetch(), app = bootScripted('?controller=external&seed=1', { fetch: server.fetch });
+  assert.equal(app.get('#sequence-start').disabled, true, 'start is blocked until the handshake answers');
+  await flushAsync(); await flushAsync();
+  assert.equal(app.get('#sequence-start').disabled, false, 'start is released after the handshake');
+  assert.match(app.get('#controller-label').textContent, /agente reativo \(linha de base\) · semente 1 \(linha de base, não é modelo neural; teclado desativado.*ao vivo.*não é reproduzível/);
+  assert.equal(app.get('#controller-select').value, 'external'); assert.equal(app.get('#controller-url').value, 'http://127.0.0.1:8790');
+  app.start();
+  for (let t = 20; t <= 4000; t += 20) { app.stepTo(t); await flushAsync(); }
+  app.press('a'); app.press('j');
+  const summary = app.window.MoscaSession.summary();
+  assert.equal(summary.controller.kind, 'reactive-baseline'); assert.equal(summary.controller.transport, 'http-local'); assert.equal(summary.controller.implementation, 'fake-python');
+  assert.equal(summary.compute.transport, 'http-local'); assert.ok(summary.compute.decisions > 100); assert.match(summary.compute.scope, /não reproduzível/);
+  assert.equal(app.flyPlanned.length, 0, 'planned notes never move the fly with an external agent');
+  assert.equal(app.flyActions.length, summary.results.length); assert.ok(summary.performance.hits >= 14, `hits ${summary.performance.hits}`);
+  assert.ok(app.get('#player-hits').textContent === String(summary.performance.hits));
+  assert.ok(server.calls.includes('/hello') && server.calls.includes('/decide'));
+});
+
+test('live external agent: an unreachable or foreign agent blocks the run with instructions', async () => {
+  const app = bootScripted('?controller=external', { fetch: liveFetch({ fail: 'down' }).fetch });
+  await flushAsync(); await flushAsync();
+  assert.match(app.get('#transport-note').textContent, /Agente externo indisponível: Failed to fetch.*python3 -m src\.agents\.live_server/);
+  assert.equal(app.get('#sequence-start').disabled, true);
+  const foreign = bootScripted('?controller=external&agent_url=http://evil.example:8790', { fetch: liveFetch().fetch });
+  assert.match(foreign.get('#transport-note').textContent, /locais/); assert.equal(foreign.window.MoscaSession, undefined);
+});
+
+test('live external agent: if it fails in the middle of the run the run is paused and the failure is shown', async () => {
+  const app = bootScripted('?controller=external&seed=1', { fetch: liveFetch({ fail: 'decide-500' }).fetch });
+  await flushAsync(); await flushAsync();
+  app.start(); app.stepTo(40); await flushAsync(); app.stepTo(60); await flushAsync(); app.stepTo(80); await flushAsync(); await flushAsync();
+  assert.match(app.get('#transport-note').textContent, /Agente externo falhou: O agente externo respondeu HTTP 500\. A partida foi pausada\./);
+  assert.equal(app.get('#agent-motion-status').textContent, 'Sequência pausada');
 });

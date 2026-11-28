@@ -101,12 +101,12 @@ window.ActionSource = (() => {
 
   // Task performance is deterministic (no wall-clock time, no random values). `compute` is a separate wall-clock
   // measurement of this run (see AgentContract) or null when nothing was measured (human player, or no runner).
-  function summarize({ kind, label, params = null, compute = null, sequence, snapshot }) {
+  function summarize({ kind, label, params = null, transport = 'in-page', implementation = 'javascript', compute = null, sequence, snapshot }) {
     assertKind(kind);
     if (!Array.isArray(sequence?.events) || !Array.isArray(snapshot?.results)) throw new Error('Dados de resumo inválidos.');
     return Object.freeze({
       schema: 'mosca-run-summary/1',
-      controller: Object.freeze({ kind, label: String(label), params: params ? Object.freeze({ ...params }) : null }),
+      controller: Object.freeze({ kind, label: String(label), params: params ? Object.freeze({ ...params }) : null, transport, implementation }),
       disclaimer: DISCLAIMER,
       task: Object.freeze({ notesPlanned: sequence.events.length, durationMs: sequence.durationMs, toleranceMs: snapshot.toleranceMs }),
       performance: Object.freeze({ score: snapshot.score, bestCombo: snapshot.bestCombo, accuracyPercent: snapshot.accuracy,
